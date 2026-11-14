@@ -2,19 +2,19 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>NicoTrack — Nicotine Usage Tracker</title>
-  <meta name="description" content="Private, local-only nicotine usage tracker. Log mixed products, view stats, track goals. Data stays on your device.">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>NicoTrack — Nicotine Tracker</title>
+  <meta name="description" content="Private, local-only nicotine tracker. Log mixed products, see estimated blood nicotine levels, track goals. Data stays on your device.">
   <link rel="manifest" href="manifest.json">
   <meta name="theme-color" content="#0f766e">
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌿</text></svg>">
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <div id="app">
     <header>
-      <h1>🌿 NicoTrack</h1>
+      <h1>NicoTrack</h1>
       <p class="tagline">Private nicotine tracker · Data stays on this device</p>
     </header>
 
@@ -28,10 +28,42 @@
 
     <!-- Dashboard -->
     <section id="dashboard" class="panel active">
+      <div class="card blood">
+        <h3>Estimated blood nicotine</h3>
+        <div class="blood-now">
+          <span class="blood-value" id="bloodNow">0.0</span>
+          <span class="blood-unit">ng/mL</span>
+          <span class="blood-trend" id="bloodTrend"></span>
+        </div>
+        <div class="stat-grid blood-stats">
+          <div class="stat">
+            <span class="stat-label">Peak today</span>
+            <span class="stat-value small-value" id="bloodPeak">—</span>
+          </div>
+          <div class="stat">
+            <span class="stat-label">Below 1 ng/mL</span>
+            <span class="stat-value small-value" id="bloodClear">—</span>
+          </div>
+          <div class="stat" id="cotStat">
+            <span class="stat-label">Est. cotinine</span>
+            <span class="stat-value small-value" id="cotNow">—</span>
+          </div>
+        </div>
+        <div id="zoneInfo" class="info-lines"></div>
+        <div class="range-toggle" role="group" aria-label="Chart range">
+          <button class="chip" data-action="chart-range" data-hours="12">12 h</button>
+          <button class="chip" data-action="chart-range" data-hours="24">24 h</button>
+          <button class="chip" data-action="chart-range" data-hours="48">48 h</button>
+        </div>
+        <div class="chart-box"><canvas id="bloodChart"></canvas></div>
+        <div id="sleepInfo" class="info-lines"></div>
+        <p class="small" id="bloodNote"></p>
+      </div>
+
       <div class="card summary">
         <div class="stat-grid">
           <div class="stat">
-            <span class="stat-label">Today's estimated intake</span>
+            <span class="stat-label">Absorbed today (est.)</span>
             <span class="stat-value" id="todayMg">0 mg</span>
           </div>
           <div class="stat">
@@ -47,15 +79,15 @@
             <span class="stat-value" id="goalDisplay">Not set</span>
           </div>
         </div>
-        <div id="goalProgress" class="progress-wrap" style="display:none;">
+        <div id="goalProgress" class="progress-wrap" hidden>
           <div class="progress-bar"><div id="goalBar" class="progress-fill"></div></div>
           <p id="goalText" class="small"></p>
         </div>
       </div>
 
       <div class="quick-actions">
-        <button class="btn primary big" onclick="openQuickLog()">+ Quick Log</button>
-        <button class="btn secondary" onclick="switchTab('log')">Detailed Log</button>
+        <button class="btn primary big" data-action="open-quick">+ Quick Log</button>
+        <button class="btn secondary" data-action="go-log">Detailed Log</button>
       </div>
 
       <div class="card">
@@ -67,7 +99,7 @@
     <!-- Log -->
     <section id="log" class="panel">
       <div class="card">
-        <h2>New Entry</h2>
+        <h2 id="logTitle">New Entry</h2>
         <form id="logForm">
           <label>Product type
             <select id="productType" required>
@@ -81,14 +113,23 @@
           </label>
           <label>Quantity
             <input type="number" id="quantity" min="0.1" step="0.1" value="1" required>
-            <span class="hint" id="quantityHint">sticks</span>
+            <span class="hint" id="quantityHint">cigarettes</span>
           </label>
-          <label>Strength (optional, mg labeled)
-            <input type="number" id="strength" min="0" step="0.1" placeholder="e.g. 6 for pouch">
+          <label>Strength (optional)
+            <input type="number" id="strength" min="0" step="0.1">
+            <span class="hint" id="strengthHint"></span>
+          </label>
+          <label id="durationWrap" hidden>Patch wear time
+            <select id="durationH">
+              <option value="24">24 hours</option>
+              <option value="16">16 hours</option>
+            </select>
+            <span class="hint">The dose is released gradually over this time</span>
           </label>
           <label>Estimated absorbed nicotine (mg)
             <input type="number" id="estimatedMg" min="0" step="0.1" placeholder="auto or custom">
-            <span class="hint">Rough estimate only — varies widely by person & product</span>
+            <span class="hint">Rough estimate only — varies widely by person and product. Edit it if you know better.</span>
+            <span class="hint predict" id="logPredict"></span>
           </label>
           <label>Craving intensity (1–10)
             <input type="range" id="craving" min="1" max="10" value="5">
@@ -111,8 +152,12 @@
           </label>
           <label>Time
             <input type="datetime-local" id="logTime">
+            <span class="hint">For a patch, the time it was applied</span>
           </label>
-          <button type="submit" class="btn primary">Save Entry</button>
+          <div class="form-actions">
+            <button type="submit" class="btn primary" id="logSubmit">Save Entry</button>
+            <button type="button" class="btn secondary" id="logCancel" data-action="cancel-edit" hidden>Cancel</button>
+          </div>
         </form>
       </div>
     </section>
@@ -127,7 +172,7 @@
             <option value="30">Last 30 days</option>
             <option value="all">All time</option>
           </select>
-          <button class="btn small" onclick="exportCSV()">Export CSV</button>
+          <button class="btn small secondary" data-action="export">Export CSV</button>
         </div>
         <div id="historyList" class="log-list"></div>
       </div>
@@ -136,40 +181,124 @@
     <!-- Stats -->
     <section id="stats" class="panel">
       <div class="card">
-        <h2>Usage Trends</h2>
-        <canvas id="trendChart" height="200"></canvas>
+        <h2>Daily peak blood level (30 days)</h2>
+        <div class="chart-box"><canvas id="peakChart"></canvas></div>
+      </div>
+      <div class="card">
+        <h2>Daily absorbed nicotine (30 days)</h2>
+        <div class="chart-box"><canvas id="trendChart"></canvas></div>
       </div>
       <div class="card">
         <h2>By Product Type</h2>
-        <canvas id="typeChart" height="200"></canvas>
+        <div class="chart-box"><canvas id="typeChart"></canvas></div>
       </div>
       <div class="card">
         <h3>Insights</h3>
         <ul id="insights" class="insights"></ul>
+        <button class="btn secondary no-print" data-action="print">Print / save as PDF</button>
       </div>
     </section>
 
     <!-- Settings -->
     <section id="settings" class="panel">
       <div class="card">
-        <h2>Settings</h2>
+        <h2>Blood level estimate</h2>
+        <label>Body weight
+          <span class="inline-row">
+            <input type="number" id="weight" min="20" step="0.1" placeholder="70">
+            <select id="weightUnit">
+              <option value="kg">kg</option>
+              <option value="lb">lb</option>
+            </select>
+          </span>
+          <span class="hint">Heavier bodies dilute the same dose more. 70 kg is assumed if left empty.</span>
+        </label>
+        <label>Nicotine half-life (hours)
+          <span class="inline-row">
+            <input type="number" id="halfLife" min="0.5" max="6" step="0.1" placeholder="2">
+            <select id="metabolism" aria-label="Metabolism preset">
+              <option value="">Preset…</option>
+              <option value="3">Slow (3 h)</option>
+              <option value="2">Average (2 h)</option>
+              <option value="1.5">Fast (1.5 h)</option>
+            </select>
+          </span>
+          <span class="hint">About 2 hours on average; typically 1–4 depending on the person.</span>
+        </label>
+        <h2>Target range</h2>
+        <label>Blood level you want to stay within (ng/mL)
+          <span class="inline-row">
+            <input type="number" id="zoneMin" min="0" step="0.5" placeholder="Floor" aria-label="Range floor">
+            <input type="number" id="zoneMax" min="0" step="0.5" placeholder="Ceiling" aria-label="Range ceiling">
+          </span>
+          <span class="hint">Optional. Shows the range on the chart, time spent in it, and when you will drop below it. The app does not suggest values; choose your own.</span>
+        </label>
+        <h2>Sleep</h2>
+        <label>Usual bedtime
+          <input type="time" id="bedtime">
+        </label>
+        <label>Level you want to be under at bedtime (ng/mL)
+          <input type="number" id="sleepLimit" min="0" step="0.5" placeholder="e.g. 5">
+          <span class="hint">Optional. Nicotine is a stimulant; with both set, the app forecasts your bedtime level and the latest time for another dose.</span>
+        </label>
+        <label class="check">
+          <input type="checkbox" id="showCotinine"> Show estimated cotinine (the longer-lived marker that lab tests measure)
+        </label>
+        <h2>Goal</h2>
         <label>Daily goal (estimated mg absorbed, optional)
           <input type="number" id="dailyGoal" min="0" step="0.5" placeholder="Leave empty for none">
+          <span class="hint">Used for the progress bar and streak. Set 0 for a nicotine-free goal.</span>
         </label>
-        <p class="hint">Used for progress bar and streak of days under goal. Set 0 for nicotine-free goal.</p>
-        <label>
-          <input type="checkbox" id="trackStreak"> Track consecutive days under goal
+        <label class="check">
+          <input type="checkbox" id="trackStreak"> Track consecutive days at or under goal
         </label>
-        <button class="btn secondary" onclick="saveSettings()">Save Settings</button>
-        <hr>
+        <button class="btn primary" data-action="save-settings">Save Settings</button>
+      </div>
+      <div class="card">
+        <h2>My products</h2>
+        <p class="small">Save the products you actually use for one-tap logging with the right strength.</p>
+        <div id="presetList" class="log-list"></div>
+        <form id="presetForm" class="preset-form">
+          <label>Name
+            <input type="text" id="presetName" maxlength="40" placeholder="e.g. Zyn Cool Mint 6" required>
+          </label>
+          <label>Type
+            <select id="presetType">
+              <option value="cigarette">Cigarette</option>
+              <option value="vape">Vape / E-cig</option>
+              <option value="pouch" selected>Nicotine Pouch</option>
+              <option value="gum">Gum / Lozenge</option>
+              <option value="patch">Patch</option>
+              <option value="other">Other</option>
+            </select>
+          </label>
+          <label>Strength
+            <input type="number" id="presetStrength" min="0" step="0.1">
+            <span class="hint" id="presetStrengthHint"></span>
+          </label>
+          <label>Absorbed per unit (mg)
+            <input type="number" id="presetMg" min="0" step="0.1" required>
+          </label>
+          <label>Price per unit (optional)
+            <input type="number" id="presetPrice" min="0" step="0.01">
+          </label>
+          <button type="submit" class="btn secondary">Add product</button>
+        </form>
+      </div>
+      <div class="card">
         <h3>Data</h3>
-        <button class="btn secondary" onclick="exportCSV()">Download all data (CSV)</button>
-        <button class="btn danger" onclick="clearData()">Clear all data</button>
+        <div class="quick-actions">
+          <button class="btn secondary" data-action="export">Download all data (CSV)</button>
+          <button class="btn secondary" data-action="import">Import CSV</button>
+          <button class="btn danger" data-action="clear">Clear all data</button>
+        </div>
+        <input type="file" id="importFile" accept=".csv,text/csv" hidden>
         <p class="small privacy">All data is stored only in your browser’s localStorage. Nothing is sent to any server.</p>
       </div>
       <div class="card">
-        <h3>About estimates</h3>
-        <p class="small">Absorbed nicotine figures are rough averages from public research (e.g. ~1–1.5 mg per cigarette, variable for pouches/vapes). They are not medical measurements of blood levels. Individual absorption differs greatly. This app is for personal tracking only, not medical advice.</p>
+        <h3>About the estimates</h3>
+        <p class="small">Blood levels are calculated from your logged doses with a standard one-compartment model: each product is absorbed at a typical speed (seconds to minutes for cigarettes and vapes, tens of minutes for pouches and gum, steadily over the wear time for patches) and cleared with the half-life above. Absorbed-dose figures are rough averages from public research (for example about 1–1.5 mg per cigarette).</p>
+        <p class="small">These are estimates, not measurements. Real levels differ several-fold between people and with how a product is used. This app is for personal tracking only, not medical advice.</p>
       </div>
     </section>
   </div>
@@ -180,14 +309,19 @@
       <h3>Quick Log</h3>
       <div class="quick-products" id="quickProducts"></div>
       <label>Quantity <input type="number" id="quickQty" value="1" min="0.1" step="0.1"></label>
+      <p class="small predict" id="quickPredict"></p>
       <label>Craving <input type="range" id="quickCraving" min="1" max="10" value="5"></label>
       <div class="modal-actions">
-        <button class="btn primary" onclick="saveQuickLog()">Save</button>
-        <button class="btn secondary" onclick="closeQuickLog()">Cancel</button>
+        <button class="btn primary" data-action="save-quick">Save</button>
+        <button class="btn secondary" data-action="close-quick">Cancel</button>
       </div>
     </div>
   </div>
 
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="vendor/chart.umd.js"></script>
+  <script src="core.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

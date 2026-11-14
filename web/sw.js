@@ -1,11 +1,18 @@
-// Minimal service worker for offline / installable PWA
-const CACHE = 'nicotrack-v1';
+// Service worker for offline use / installable PWA.
+// Network-first: updates show up as soon as you are online; the cache is the offline fallback.
+const CACHE = 'nicotrack-v3';
 const ASSETS = [
   './',
   './index.html',
   './styles.css',
+  './core.js',
   './app.js',
-  './manifest.json'
+  './vendor/chart.umd.js',
+  './manifest.json',
+  './icons/icon.svg',
+  './icons/icon-192.png',
+  './icons/icon-512.png',
+  './icons/apple-touch-icon.png'
 ];
 
 self.addEventListener('install', e => {
@@ -23,7 +30,15 @@ self.addEventListener('activate', e => {
 });
 
 self.addEventListener('fetch', e => {
+  const req = e.request;
+  if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
   e.respondWith(
-    caches.match(e.request).then(cached => cached || fetch(e.request))
+    fetch(req).then(res => {
+      if (res.ok) {
+        const copy = res.clone();
+        caches.open(CACHE).then(cache => cache.put(req, copy));
+      }
+      return res;
+    }).catch(() => caches.match(req, { ignoreSearch: true }).then(hit => hit || caches.match('./index.html')))
   );
 });

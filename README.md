@@ -1,33 +1,75 @@
 # NicoTrack
 
-A simple, private, browser-based nicotine usage tracker with an optional Apple Watch companion.
+A simple, private, browser-based nicotine tracker that estimates how much nicotine is in your blood, with an optional Apple Watch companion.
 
 ## Features
+- Estimated blood nicotine level (ng/mL) right now, with a curve of the last 12, 24 or 48 hours and a projection
+- Peak level today, and when the level is expected to fall below 1 ng/mL
+- Target range: set your own floor and ceiling, see the band on the chart, time spent in range, and when you will drop below it
+- "If taken now" prediction of the peak a dose would produce, before you log it
+- Sleep forecast: estimated level at bedtime and the latest time for another dose that stays under your limit
+- Saved products (name, strength, price) for one-tap logging
+- Estimated cotinine, the longer-lived marker that lab tests measure (optional)
 - Quick daily logging for cigarettes, vapes, pouches, gum, patches, and other products
-- Rough estimated absorbed nicotine (mg) based on public research averages
-- Craving intensity, mood, and notes
+- Rough estimated absorbed nicotine (mg) per entry, using labelled strength where it helps
+- Craving intensity, mood, and notes; entries can be edited or deleted
 - Today dashboard with totals and optional daily goal progress
-- History with filters and CSV export
-- Charts: 30-day trend and product type breakdown
-- Streak tracking (days under optional goal)
+- History with filters, CSV export and CSV import
+- Charts: 30-day daily peak level, daily absorbed dose, and product type breakdown
+- Printable report (save as PDF from the print dialog)
+- Streak tracking (days at or under an optional goal)
 - All data stored locally in your browser (localStorage) — nothing leaves your device
-- Mobile-friendly and installable as a Progressive Web App (Add to Home Screen on iPhone/Android)
-- Minimal watchOS starter app for quick logging on Apple Watch
+- Mobile-friendly, works offline, and installable as a Progressive Web App
+- Minimal watchOS starter app for quick logging and a blood-level readout on Apple Watch
 
 ## Web / PWA (primary app)
-Open `web/index.html` in any modern browser, or serve the `web/` folder.
+Serve the `web/` folder with any static web server, for example:
+
+```
+cd web
+python3 -m http.server 8000
+```
+
+then open http://localhost:8000. Opening `web/index.html` directly also works, but offline support and installation need it to be served over http(s).
 
 On mobile: use “Add to Home Screen” for an app-like experience.
 
-## Apple Watch
-See `watchos/` for the SwiftUI starter. Open in Xcode, select the Watch App target, and run on simulator or device.
+## How the blood estimate works
+Each entry is converted to an estimated absorbed dose in mg, then run through a standard one-compartment pharmacokinetic model (`web/core.js`):
+
+- **Absorption** depends on the product: cigarettes and vapes peak within about 10–15 minutes, pouches and gum within about 40 minutes, and patches release steadily over their wear time (24 or 16 hours).
+- **Distribution** uses 2.6 L per kg of body weight. Set your weight in Settings; 70 kg is assumed otherwise.
+- **Elimination** uses a 2-hour half-life by default, adjustable in Settings.
+- **Cotinine** assumes about 72% of nicotine is converted, with a 16-hour half-life.
+
+The contributions of all doses are added together.
 
 ## Important
-Estimated milligrams are approximate only and do not measure actual blood nicotine levels. Individual absorption varies widely. This tool is for personal awareness and tracking, not medical advice.
+All figures are estimates from population averages. They are not measurements of your blood. Real levels differ several-fold between people and with how a product is used (puff depth, how long a pouch is kept in, and so on). This tool is for personal awareness and tracking, not medical advice.
 
 ## Privacy
-No accounts, no servers, no tracking. Your data stays on the device where you use the app. Use the CSV export to back up.
+No accounts, no servers, no tracking. Your data stays on the device where you use the app. Use the CSV export to back up, and CSV import to restore or move to another device.
+
+## Development
+The model and data helpers have unit tests, and a browser smoke test drives the real app in headless Chromium. With Node 20 or later:
+
+```
+npm test                 # unit tests, no install needed
+npm ci
+npx playwright install chromium
+npm run test:browser     # browser smoke test
+```
+
+GitHub Actions runs both on every push and pull request (`.github/workflows/ci.yml`). A second workflow builds the watch app on macOS when files under `watchos/` change.
+
+There is no build step. Chart.js is vendored in `web/vendor/` so the app works offline.
+
+## Apple Watch
+See `watchos/` for the SwiftUI starter and how to open it in Xcode.
 
 ## Project structure
 - `web/` — full browser app (HTML/CSS/JS + PWA)
+  - `core.js` — blood-level model, estimates, streaks, CSV
+  - `app.js` — user interface
+- `tests/` — unit tests for `core.js` and the browser smoke test
 - `watchos/` — watchOS Swift starter
