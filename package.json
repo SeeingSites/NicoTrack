@@ -4,6 +4,10 @@
   "description": "Private local nicotine tracker with estimated blood levels",
   "scripts": {
     "test": "node --test",
+    "test:browser": "node tests/browser-smoke.js",
     "start": "python3 -m http.server 8000 --directory web"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
   }
 }

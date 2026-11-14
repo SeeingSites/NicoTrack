@@ -128,10 +128,10 @@ test('dayKey uses the local calendar day', () => {
 
 test('CSV round-trips entries, including awkward notes', () => {
   const logs = [
-    { id: 'abc1', type: 'pouch', quantity: 2, strength: 6, estimatedMg: 5.4, durationH: null,
-      craving: 7, mood: 'stressed', notes: 'after "lunch", felt\nok', timestamp: '2026-03-10T12:00:00.000Z' },
-    { id: 'abc2', type: 'patch', quantity: 1, strength: 21, estimatedMg: 21, durationH: 16,
-      craving: null, mood: '', notes: '', timestamp: '2026-03-10T08:00:00.000Z' }
+    { id: 'abc1', type: 'pouch', label: 'Zyn, "Cool Mint" 6', quantity: 2, strength: 6, estimatedMg: 5.4,
+      durationH: null, cost: 0.5, craving: 7, mood: 'stressed', notes: 'after "lunch", felt\nok', timestamp: '2026-03-10T12:00:00.000Z' },
+    { id: 'abc2', type: 'patch', label: '', quantity: 1, strength: 21, estimatedMg: 21, durationH: 16,
+      cost: null, craving: null, mood: '', notes: '', timestamp: '2026-03-10T08:00:00.000Z' }
   ];
   assert.deepEqual(C.fromCSV(C.toCSV(logs)), logs);
 });
@@ -160,4 +160,56 @@ test('mergeLogs skips duplicates by id and by content', () => {
   ]);
   assert.equal(added, 1);
   assert.equal(existing.length, 2);
+});
+
+test('pouch peaks agree with published ranges (about 3 ng/mL for 1.5 mg, 14.5 for 8 mg)', () => {
+  const peak = strength => {
+    const mg = C.estimateAbsorbedMg('pouch', 1, strength);
+    return C.peakBetween(C.toDoses([log('pouch', mg, 0)]), T0, T0 + 3 * HOUR, profile).level;
+  };
+  assert.ok(peak(1.5) > 2 && peak(1.5) < 4.5, `1.5 mg: ${peak(1.5)}`);
+  assert.ok(peak(8) > 11 && peak(8) < 18, `8 mg: ${peak(8)}`);
+});
+
+test('timeInRange splits a window into below / in / above', () => {
+  const doses = C.toDoses([log('cigarette', 1.2, 0)]);
+  const r = C.timeInRange(doses, T0, T0 + 8 * HOUR, 2, 5, profile, 1);
+  assert.equal(Math.round(r.below + r.inRange + r.above), 480);
+  assert.ok(r.above > 20 && r.above < 60, `above ${r.above}`);   // > 5 ng/mL for under an hour
+  assert.ok(r.inRange > 120 && r.inRange < 200, `in ${r.inRange}`);
+  assert.ok(r.below > 240);
+});
+
+test('dropsBelowAt finds when the level leaves the range', () => {
+  const doses = C.toDoses([log('cigarette', 1.2, 0)]);
+  const t = C.dropsBelowAt(doses, T0 + 0.5 * HOUR, 3, profile);
+  // 6.4 ng/mL peak decays to 3 after roughly one half-life.
+  assert.ok((t - T0) / HOUR > 2 && (t - T0) / HOUR < 2.6, `${(t - T0) / HOUR}`);
+  assert.equal(C.dropsBelowAt(doses, T0 - HOUR, 3, profile), T0 - HOUR);
+  const patch = C.toDoses([log('patch', 21, -10, { durationH: 24 })]);
+  assert.ok(C.dropsBelowAt(patch, T0, 3, profile) > T0 + 14 * HOUR);
+});
+
+test('latestDoseTime respects the sleep limit', () => {
+  const bed = T0 + 10 * HOUR;
+  // A 2 mg pouch peaks near 8.5 ng/mL; it needs about 4 half-lives to fall under 0.5.
+  const t = C.latestDoseTime([], 'pouch', 2, T0, bed, 0.5, profile);
+  const before = (bed - t) / HOUR;
+  assert.ok(before > 7.5 && before < 9.5, `${before} h before bed`);
+  // With a generous limit, dosing right at bedtime is fine.
+  assert.equal(C.latestDoseTime([], 'pouch', 2, T0, bed, 20, profile), bed);
+  // Already over the limit at bedtime: nothing fits.
+  const heavy = C.toDoses([log('patch', 21, 0, { durationH: 24 })]);
+  assert.equal(C.latestDoseTime(heavy, 'pouch', 2, T0, bed, 5, profile), null);
+  // Too late: the dose would not clear in time.
+  assert.equal(C.latestDoseTime([], 'pouch', 2, bed - HOUR, bed, 0.5, profile), null);
+});
+
+test('dailyPeaks reports one peak per day', () => {
+  const day0 = T0 - 12 * HOUR;
+  const doses = C.toDoses([log('cigarette', 1.2, 0), log('cigarette', 2.4, 24)]);
+  const peaks = C.dailyPeaks(doses, [day0 - 24 * HOUR, day0, day0 + 24 * HOUR], profile);
+  assert.equal(peaks[0], 0);
+  assert.ok(peaks[1] > 5.5 && peaks[1] < 6.6);
+  assert.ok(peaks[2] > 11 && peaks[2] < 13.3);
 });

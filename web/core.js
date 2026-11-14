@@ -176,6 +176,66 @@
     return { now, trend, peak, clearAt };
   }
 
+  // Minutes spent below, inside and above a target range between two times.
+  function timeInRange(doses, fromMs, toMs, lo, hi, profile, stepMin) {
+    const step = stepMin || 5;
+    const out = { below: 0, inRange: 0, above: 0 };
+    for (let t = fromMs; t < toMs; t += step * MIN) {
+      const level = nicotineLevel(doses, t, profile);
+      const span = Math.min(step, (toMs - t) / MIN);
+      if (level < lo) out.below += span;
+      else if (level > hi) out.above += span;
+      else out.inRange += span;
+    }
+    return out;
+  }
+
+  // When the level next falls below `floor`. Returns nowMs if already below,
+  // or null if it stays at or above the floor for the next 48 h.
+  function dropsBelowAt(doses, nowMs, floor, profile) {
+    for (let t = nowMs; t <= nowMs + 48 * 60 * MIN; t += 2 * MIN) {
+      if (nicotineLevel(doses, t, profile) < floor) return t;
+    }
+    return null;
+  }
+
+  // Highest level between two times, and when it happens.
+  function peakBetween(doses, fromMs, toMs, profile, stepMin) {
+    let peak = { level: 0, t: fromMs };
+    for (let t = fromMs; t <= toMs; t += (stepMin || 2) * MIN) {
+      const level = nicotineLevel(doses, t, profile);
+      if (level > peak.level) peak = { level, t };
+    }
+    return peak;
+  }
+
+  // Build a dose for a hypothetical entry, for "what if" predictions.
+  function makeDose(type, mg, timeMs, durationH) {
+    return toDoses([{ type, estimatedMg: mg, durationH, timestamp: new Date(timeMs).toISOString() }])[0];
+  }
+
+  // Latest time at or after nowMs that `dose` (type + mg) can be taken while the
+  // level stays under `limit` from bedtime through the following two hours.
+  // Returns null if no time works, including when existing doses already exceed it.
+  function latestDoseTime(doses, type, mg, nowMs, bedtimeMs, limit, profile) {
+    const peakAfterBed = list => peakBetween(list, bedtimeMs, bedtimeMs + 120 * MIN, profile, 10).level;
+    if (bedtimeMs <= nowMs || peakAfterBed(doses) >= limit) return null;
+    for (let t = bedtimeMs; t >= nowMs; t -= 5 * MIN) {
+      const extra = makeDose(type, mg, t);
+      if (extra && peakAfterBed(doses.concat([extra])) < limit) return t;
+    }
+    return null;
+  }
+
+  // Peak estimated level for each local calendar day in dayStarts (ms at local midnight).
+  function dailyPeaks(doses, dayStarts, profile) {
+    return dayStarts.map(start => {
+      const end = start + 24 * 60 * MIN;
+      const relevant = doses.filter(d => d.timeMs < end && d.timeMs > start - 72 * 60 * MIN);
+      return relevant.length ? peakBetween(relevant, start, end, profile, 10).level : 0;
+    });
+  }
+
   // ---- Dates and streaks -------------------------------------------------
 
   // Local calendar day as YYYY-MM-DD.
@@ -223,8 +283,8 @@
 
   // ---- CSV ---------------------------------------------------------------
 
-  const CSV_HEADERS = ['id', 'timestamp', 'type', 'quantity', 'strength_mg', 'estimated_mg',
-    'duration_h', 'craving', 'mood', 'notes'];
+  const CSV_HEADERS = ['id', 'timestamp', 'type', 'label', 'quantity', 'strength_mg', 'estimated_mg',
+    'duration_h', 'cost', 'craving', 'mood', 'notes'];
 
   function csvCell(v) {
     if (v === null || v === undefined) return '';
@@ -234,8 +294,8 @@
 
   function toCSV(logs) {
     const rows = logs.map(l => [
-      l.id, l.timestamp, l.type, l.quantity, l.strength, l.estimatedMg,
-      l.durationH, l.craving, l.mood, l.notes
+      l.id, l.timestamp, l.type, l.label, l.quantity, l.strength, l.estimatedMg,
+      l.durationH, l.cost, l.craving, l.mood, l.notes
     ].map(csvCell).join(','));
     return [CSV_HEADERS.join(','), ...rows].join('\n');
   }
@@ -293,10 +353,12 @@
       entries.push({
         id: /^[A-Za-z0-9_-]{1,40}$/.test(id) ? id : newId(),
         type,
+        label: get(r, 'label').slice(0, 40),
         quantity,
         strength,
         estimatedMg: est !== null && est >= 0 ? est : estimateAbsorbedMg(type, quantity, strength),
         durationH: type === 'patch' ? (numOrNull(get(r, 'duration_h')) || DEFAULT_PATCH_HOURS) : null,
+        cost: numOrNull(get(r, 'cost')),
         craving: craving !== null ? Math.min(10, Math.max(1, Math.round(craving))) : null,
         mood: get(r, 'mood'),
         notes: get(r, 'notes'),
@@ -329,6 +391,7 @@
     PRODUCTS, DEFAULT_WEIGHT_KG, DEFAULT_HALF_LIFE_H, DEFAULT_PATCH_HOURS, CLEAR_THRESHOLD_NG_ML,
     NIC_VD_L_PER_KG, COT_FRACTION, COT_MW_RATIO, COT_VD_L_PER_KG, COT_HALF_LIFE_MIN,
     estimateAbsorbedMg, toDoses, doseAmount, nicotineLevel, nicotineSeries, cotinineLevel,
+    timeInRange, dropsBelowAt, peakBetween, makeDose, latestDoseTime, dailyPeaks,
     summarize, dayKey, startOfDay, totalsByDay, calculateStreak,
     toCSV, fromCSV, mergeLogs, newId
   };

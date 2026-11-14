@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "claude/**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    name: Web app
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Syntax check
+        run: |
+          for f in web/core.js web/app.js web/sw.js; do node --check "$f"; done
+          node -e "JSON.parse(require('fs').readFileSync('web/manifest.json', 'utf8'))"
+      - name: Service worker lists only files that exist
+        run: |
+          node -e "
+            const fs = require('fs');
+            const src = fs.readFileSync('web/sw.js', 'utf8');
+            const assets = [...src.matchAll(/'\.\/([^']+)'/g)].map(m => m[1]);
+            const missing = assets.filter(a => !fs.existsSync('web/' + a));
+            if (!assets.length || missing.length) { console.error('Missing:', missing); process.exit(1); }
+          "
+      - name: Unit tests
+        run: npm test
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Browser smoke test
+        run: npm run test:browser

@@ -9,17 +9,19 @@
   const SETTINGS_KEY = 'nicotrack_settings_v1';
   const DEFAULT_SETTINGS = {
     dailyGoal: null, trackStreak: true,
-    weightKg: null, weightUnit: 'kg', halfLifeH: null, showCotinine: true
+    weightKg: null, weightUnit: 'kg', halfLifeH: null, showCotinine: true,
+    zoneMin: null, zoneMax: null, bedtime: '', sleepLimit: null,
+    presets: [], chartHours: 12
   };
   const LB_PER_KG = 2.20462;
-  const CHART_PAST_H = 12;
-  const CHART_FUTURE_H = 6;
+  const CHART_FUTURE_H = { 12: 6, 24: 8, 48: 12 };
+  const H = 3600000;
 
   let logs = [];
   let settings = { ...DEFAULT_SETTINGS };
   let charts = {};
   let editingId = null;
-  let quickType = 'cigarette';
+  let quickSel = { type: 'cigarette', presetId: null };
   let toastTimer = null;
 
   const $ = id => document.getElementById(id);
@@ -54,6 +56,8 @@
       const parsed = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
       if (parsed && typeof parsed === 'object') settings = { ...DEFAULT_SETTINGS, ...parsed };
     } catch (e) { /* keep defaults */ }
+    settings.presets = Array.isArray(settings.presets) ? settings.presets.slice() : [];
+    if (!CHART_FUTURE_H[settings.chartHours]) settings.chartHours = 12;
   }
 
   function saveLogs() {
@@ -106,6 +110,44 @@
     return new Date(ms).toLocaleDateString([], { weekday: 'short' }) + ' ' + fmtTime(ms);
   }
 
+  function fmtDuration(min) {
+    const m = Math.round(min);
+    if (m < 60) return m + ' min';
+    return Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + (m % 60) + ' min' : '');
+  }
+
+  function num(v) {
+    return v !== null && v !== undefined && v !== '' && isFinite(v) ? Number(v) : null;
+  }
+
+  function recentDoses(now) {
+    // Older doses no longer affect nicotine or (within 10 days) cotinine.
+    return C.toDoses(logs.filter(l => Date.parse(l.timestamp) > now - 11 * 86400000));
+  }
+
+  // Next occurrence of the configured bedtime, in ms, or null if not set.
+  function nextBedtime(now) {
+    const m = /^(\d{1,2}):(\d{2})$/.exec(settings.bedtime || '');
+    if (!m) return null;
+    const d = new Date(now);
+    d.setHours(Number(m[1]), Number(m[2]), 0, 0);
+    if (d.getTime() <= now) d.setDate(d.getDate() + 1);
+    return d.getTime();
+  }
+
+  // "Taking this now" prediction for the quick log and the detailed form.
+  function predictionText(type, mg, durationH) {
+    if (!(mg > 0)) return '';
+    const now = Date.now();
+    const extra = C.makeDose(type, mg, now, durationH);
+    if (!extra) return '';
+    const horizon = type === 'patch' ? 30 * H : 3 * H;
+    const peak = C.peakBetween(recentDoses(now).concat([extra]), now, now + horizon, profile(), type === 'patch' ? 10 : 2);
+    const ceiling = num(settings.zoneMax);
+    return `If taken now: peak ~${peak.level.toFixed(1)} ng/mL around ${fmtWhen(peak.t)}`
+      + (ceiling !== null && peak.level > ceiling ? ' — above your ceiling' : '');
+  }
+
   function toLocalInputValue(date) {
     const d = new Date(date);
     d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
@@ -146,6 +188,13 @@
     const q = parseFloat($('quantity').value) || 1;
     const s = parseFloat($('strength').value);
     $('estimatedMg').value = C.estimateAbsorbedMg($('productType').value, q, s);
+    updateLogPrediction();
+  }
+
+  function updateLogPrediction() {
+    const type = $('productType').value;
+    $('logPredict').textContent = editingId ? ''
+      : predictionText(type, parseFloat($('estimatedMg').value), type === 'patch' ? parseFloat($('durationH').value) : null);
   }
 
   function resetForm() {
@@ -164,6 +213,8 @@
     $('productType').addEventListener('change', () => { updateTypeFields(); updateEstimate(); });
     $('quantity').addEventListener('input', updateEstimate);
     $('strength').addEventListener('input', updateEstimate);
+    $('estimatedMg').addEventListener('input', updateLogPrediction);
+    $('durationH').addEventListener('change', updateLogPrediction);
     $('craving').addEventListener('input', () => {
       $('cravingVal').textContent = $('craving').value;
     });
@@ -178,6 +229,7 @@
       const entry = {
         id: editingId || C.newId(),
         type,
+        label: '',
         quantity,
         strength,
         estimatedMg: isFinite(est) && est >= 0 ? est : C.estimateAbsorbedMg(type, quantity, strength),
@@ -191,6 +243,10 @@
       // The time field has minute precision; keep the original time if it was not changed.
       if (idx >= 0 && $('logTime').value === toLocalInputValue(logs[idx].timestamp)) {
         entry.timestamp = logs[idx].timestamp;
+      }
+      if (idx >= 0 && logs[idx].type === type) {
+        entry.label = logs[idx].label || '';
+        entry.cost = logs[idx].cost;
       }
       if (idx >= 0) logs[idx] = entry;
       else logs.push(entry);
@@ -224,6 +280,7 @@
     $('logTitle').textContent = 'Edit Entry';
     $('logSubmit').textContent = 'Update Entry';
     $('logCancel').hidden = false;
+    $('logPredict').textContent = '';
     switchTab('log');
   }
 
@@ -238,35 +295,73 @@
   // ---- Quick log ---------------------------------------------------------
 
   function setupQuickLog() {
-    const container = $('quickProducts');
-    Object.keys(C.PRODUCTS).forEach(type => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.textContent = typeLabel(type);
-      btn.classList.toggle('selected', type === quickType);
-      btn.addEventListener('click', () => {
-        quickType = type;
-        container.querySelectorAll('button').forEach(b => b.classList.toggle('selected', b === btn));
-      });
-      container.appendChild(btn);
-    });
     $('quickModal').addEventListener('click', e => {
       if (e.target === $('quickModal')) closeQuickLog();
     });
+    $('quickQty').addEventListener('input', updateQuickPrediction);
   }
 
-  function openQuickLog() { $('quickModal').classList.add('show'); }
+  function quickSelection() {
+    const preset = settings.presets.find(p => p.id === quickSel.presetId);
+    if (preset) return { type: preset.type, label: preset.name, strength: preset.strength, mgPerUnit: preset.mg, price: preset.price };
+    const type = C.PRODUCTS[quickSel.type] ? quickSel.type : 'cigarette';
+    return { type, label: '', strength: null, mgPerUnit: C.PRODUCTS[type].estPerUnit, price: null };
+  }
+
+  function renderQuickProducts() {
+    const container = $('quickProducts');
+    container.innerHTML = '';
+    const add = (text, sub, sel, cls) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = cls;
+      btn.textContent = text;
+      if (sub) {
+        const small = document.createElement('small');
+        small.textContent = sub;
+        btn.appendChild(small);
+      }
+      const selected = sel.presetId ? sel.presetId === quickSel.presetId
+        : (!quickSel.presetId && sel.type === quickSel.type);
+      btn.classList.toggle('selected', selected);
+      btn.addEventListener('click', () => {
+        quickSel = sel;
+        renderQuickProducts();
+        updateQuickPrediction();
+      });
+      container.appendChild(btn);
+    };
+    if (!settings.presets.some(p => p.id === quickSel.presetId)) quickSel.presetId = null;
+    settings.presets.forEach(p => add(p.name, `${typeLabel(p.type)} · ~${p.mg} mg`, { type: p.type, presetId: p.id }, 'preset'));
+    Object.keys(C.PRODUCTS).forEach(type => add(typeLabel(type), '', { type, presetId: null }, ''));
+  }
+
+  function updateQuickPrediction() {
+    const sel = quickSelection();
+    const qty = parseFloat($('quickQty').value) || 1;
+    $('quickPredict').textContent = predictionText(sel.type, sel.mgPerUnit * qty,
+      sel.type === 'patch' ? C.DEFAULT_PATCH_HOURS : null);
+  }
+
+  function openQuickLog() {
+    renderQuickProducts();
+    updateQuickPrediction();
+    $('quickModal').classList.add('show');
+  }
   function closeQuickLog() { $('quickModal').classList.remove('show'); }
 
   function saveQuickLog() {
     const qty = parseFloat($('quickQty').value) || 1;
+    const sel = quickSelection();
     logs.push({
       id: C.newId(),
-      type: quickType,
+      type: sel.type,
+      label: sel.label,
       quantity: qty,
-      strength: null,
-      estimatedMg: C.estimateAbsorbedMg(quickType, qty),
-      durationH: quickType === 'patch' ? C.DEFAULT_PATCH_HOURS : null,
+      strength: sel.strength || null,
+      estimatedMg: Math.round(sel.mgPerUnit * qty * 10) / 10,
+      durationH: sel.type === 'patch' ? C.DEFAULT_PATCH_HOURS : null,
+      cost: sel.price > 0 ? Math.round(sel.price * qty * 100) / 100 : null,
       craving: parseInt($('quickCraving').value, 10),
       mood: '',
       notes: '',
@@ -276,7 +371,7 @@
     closeQuickLog();
     $('quickQty').value = 1;
     renderAll();
-    toast(typeLabel(quickType) + ' logged');
+    toast((sel.label || typeLabel(sel.type)) + ' logged');
   }
 
   // ---- Actions (event delegation; no inline handlers) ----------------------
@@ -292,6 +387,13 @@
       'import': () => $('importFile').click(),
       'clear': clearData,
       'save-settings': saveSettings,
+      'chart-range': el => {
+        settings.chartHours = Number(el.dataset.hours);
+        saveSettingsStorage();
+        renderBlood();
+      },
+      'print': printReport,
+      'delete-preset': el => deletePreset(el.dataset.id),
       'edit-log': el => editLog(el.dataset.id),
       'delete-log': el => deleteLog(el.dataset.id)
     };
@@ -301,6 +403,11 @@
     });
     $('filterDays').addEventListener('change', renderHistory);
     $('importFile').addEventListener('change', importCSV);
+    $('metabolism').addEventListener('change', () => {
+      if ($('metabolism').value) $('halfLife').value = $('metabolism').value;
+      $('metabolism').value = '';
+    });
+    setupPresets();
   }
 
   // ---- Rendering ---------------------------------------------------------
@@ -352,8 +459,7 @@
 
   function renderBlood() {
     const now = Date.now();
-    // Older doses no longer affect nicotine or (within 10 days) cotinine.
-    const doses = C.toDoses(logs.filter(l => Date.parse(l.timestamp) > now - 11 * 86400000));
+    const doses = recentDoses(now);
     const p = profile();
     const s = C.summarize(doses, now, C.startOfDay(now).getTime(), p);
 
@@ -374,61 +480,120 @@
       ? 'Estimate from your logged doses — not a measurement.'
       : 'Estimate assumes 70 kg body weight. Set your weight in Settings for a closer figure.');
 
+    renderZoneInfo(doses, now, p, s.now);
+    renderSleepInfo(doses, now, p);
+    document.querySelectorAll('[data-action="chart-range"]').forEach(b => {
+      b.classList.toggle('active', Number(b.dataset.hours) === settings.chartHours);
+    });
     renderBloodChart(doses, now, p);
+  }
+
+  function renderZoneInfo(doses, now, p, level) {
+    const lo = num(settings.zoneMin) || 0;
+    const hi = num(settings.zoneMax) === null ? Infinity : num(settings.zoneMax);
+    const el = $('zoneInfo');
+    if (lo === 0 && hi === Infinity) { el.innerHTML = ''; return; }
+    const range = hi === Infinity ? `${lo}+ ng/mL` : `${lo}–${hi} ng/mL`;
+    const lines = [];
+    if (level > hi) lines.push(`<p class="over">Above your ceiling (${escapeHtml(range)}) — hold off</p>`);
+    else if (level < lo) lines.push(`<p class="warn">Below your target range (${escapeHtml(range)})</p>`);
+    else lines.push(`<p class="ok">In your target range (${escapeHtml(range)})</p>`);
+
+    const dayStart = C.startOfDay(now).getTime();
+    const tir = C.timeInRange(doses, dayStart, now, lo, hi, p, 5);
+    const elapsed = Math.max(1, (now - dayStart) / 60000);
+    lines.push(`<p>In range today: ${fmtDuration(tir.inRange)} (${Math.round(tir.inRange / elapsed * 100)}% of the day so far)`
+      + (tir.above >= 1 ? `, above for ${fmtDuration(tir.above)}` : '') + '</p>');
+
+    if (lo > 0 && level >= lo) {
+      const drop = C.dropsBelowAt(doses, now, lo, p);
+      lines.push(drop === null
+        ? `<p>Stays above ${lo} ng/mL for the next 48 hours</p>`
+        : `<p>Drops below ${lo} ng/mL around ${escapeHtml(fmtWhen(drop))}</p>`);
+    }
+    el.innerHTML = lines.join('');
+  }
+
+  function renderSleepInfo(doses, now, p) {
+    const el = $('sleepInfo');
+    const bed = nextBedtime(now);
+    if (bed === null) { el.innerHTML = ''; return; }
+    const limit = num(settings.sleepLimit);
+    const atBed = C.nicotineLevel(doses, bed, p);
+    const lines = [];
+    const cls = limit === null ? '' : (atBed < limit ? 'ok' : 'over');
+    lines.push(`<p class="${cls}">At bedtime (${escapeHtml(fmtWhen(bed))}): ~${atBed.toFixed(1)} ng/mL`
+      + (limit === null ? '' : (atBed < limit ? ` — under your ${limit} ng/mL limit` : ` — above your ${limit} ng/mL limit`)) + '</p>');
+    if (limit !== null && atBed < limit) {
+      // Use the most recent non-patch entry as the "usual dose".
+      const last = logs.filter(l => l.type !== 'patch' && Number(l.estimatedMg) > 0)
+        .sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp))[0];
+      const type = last ? last.type : 'cigarette';
+      const mg = last ? Number(last.estimatedMg) : C.PRODUCTS.cigarette.estPerUnit;
+      const name = `${(last && last.label) || typeLabel(type)} (~${mg} mg)`;
+      const latest = C.latestDoseTime(doses, type, mg, now, bed, limit, p);
+      lines.push(latest === null
+        ? `<p class="warn">Another ${escapeHtml(name)} now would leave you above the limit at bedtime</p>`
+        : `<p>Latest time for another ${escapeHtml(name)}: ${escapeHtml(fmtWhen(latest))}</p>`);
+    }
+    el.innerHTML = lines.join('');
   }
 
   function renderBloodChart(doses, now, p) {
     if (!window.Chart) return;
-    const H = 3600000;
-    const points = C.nicotineSeries(doses, now - CHART_PAST_H * H, now + CHART_FUTURE_H * H, 5, p)
+    const pastH = settings.chartHours;
+    const futureH = CHART_FUTURE_H[pastH];
+    const step = pastH > 12 ? 10 : 5;
+    const points = C.nicotineSeries(doses, now - pastH * H, now + futureH * H, step, p)
       .map(pt => ({ x: (pt.t - now) / H, y: Math.round(pt.level * 100) / 100 }));
-    const past = points.filter(pt => pt.x <= 0);
-    const future = points.filter(pt => pt.x >= 0);
-
-    if (charts.blood) {
-      charts.blood.data.datasets[0].data = past;
-      charts.blood.data.datasets[1].data = future;
-      charts.blood.$now = now;
-      charts.blood.update('none');
-      return;
+    const line = { pointRadius: 0, borderWidth: 2, tension: 0.2 };
+    const datasets = [
+      { ...line, label: 'Estimated', data: points.filter(pt => pt.x <= 0), borderColor: '#0f766e',
+        backgroundColor: 'rgba(15,118,110,.15)', fill: 'origin' },
+      { ...line, label: 'Projected', data: points.filter(pt => pt.x >= 0), borderColor: '#0f766e',
+        borderDash: [5, 4], fill: false }
+    ];
+    const lo = num(settings.zoneMin);
+    const hi = num(settings.zoneMax);
+    const flat = y => [{ x: -pastH, y }, { x: futureH, y }];
+    const band = { pointRadius: 0, borderWidth: 1, borderColor: 'rgba(245,158,11,.8)', borderDash: [2, 3] };
+    if (lo !== null && lo > 0) datasets.push({ ...band, label: 'Target range', data: flat(lo), fill: false });
+    if (hi !== null) {
+      datasets.push({ ...band, label: lo ? '' : 'Ceiling', data: flat(hi),
+        backgroundColor: 'rgba(245,158,11,.12)', fill: lo ? '-1' : false });
     }
+
+    if (charts.blood) charts.blood.destroy();
     charts.blood = new Chart($('bloodChart'), {
       type: 'line',
-      data: {
-        datasets: [
-          { label: 'Estimated', data: past, borderColor: '#0f766e', backgroundColor: 'rgba(15,118,110,.15)',
-            fill: true, pointRadius: 0, borderWidth: 2, tension: 0.2 },
-          { label: 'Projected', data: future, borderColor: '#0f766e', borderDash: [5, 4],
-            fill: false, pointRadius: 0, borderWidth: 2, tension: 0.2 }
-        ]
-      },
+      data: { datasets },
       options: {
         responsive: true,
         maintainAspectRatio: false,
         animation: false,
         interaction: { mode: 'nearest', axis: 'x', intersect: false },
         plugins: {
-          legend: { display: true, labels: { boxWidth: 24, boxHeight: 0 } },
+          legend: { display: true, labels: { boxWidth: 24, boxHeight: 0, filter: item => item.text !== '' } },
           tooltip: {
+            filter: item => item.datasetIndex < 2,
             callbacks: {
-              title: items => fmtWhen(charts.blood.$now + items[0].parsed.x * H),
+              title: items => (items.length ? fmtWhen(now + items[0].parsed.x * H) : ''),
               label: item => `${item.parsed.y.toFixed(1)} ng/mL`
             }
           }
         },
         scales: {
           x: {
-            type: 'linear', min: -CHART_PAST_H, max: CHART_FUTURE_H,
+            type: 'linear', min: -pastH, max: futureH,
             ticks: {
-              stepSize: 3,
-              callback: v => (v === 0 ? 'now' : fmtTime(charts.blood ? charts.blood.$now + v * H : now + v * H))
+              stepSize: pastH / 4,
+              callback: v => (v === 0 ? 'now' : fmtTime(now + v * H))
             }
           },
           y: { beginAtZero: true, suggestedMax: 5, title: { display: true, text: 'ng/mL' } }
         }
       }
     });
-    charts.blood.$now = now;
   }
 
   function renderLogItem(log, withDate) {
@@ -440,11 +605,12 @@
     if (log.type === 'patch') meta.push((log.durationH || C.DEFAULT_PATCH_HOURS) + ' h wear');
     if (log.strength) meta.push(Number(log.strength) + (log.type === 'vape' ? ' mg/mL' : ' mg strength'));
     if (log.craving) meta.push('craving ' + Number(log.craving) + '/10');
+    if (log.label) meta.unshift(escapeHtml(typeLabel(log.type)));
     if (log.mood) meta.push(escapeHtml(log.mood));
     const id = escapeHtml(log.id);
     return `<div class="log-item">
       <div>
-        <strong>${escapeHtml(typeLabel(log.type))}</strong> × ${Number(log.quantity) || 1} · ~${Number(log.estimatedMg) || 0} mg
+        <strong>${escapeHtml(log.label || typeLabel(log.type))}</strong> × ${Number(log.quantity) || 1} · ~${Number(log.estimatedMg) || 0} mg
         <div class="meta">${meta.join(' · ')}${log.notes ? '<br>' + escapeHtml(log.notes) : ''}</div>
       </div>
       <div class="actions">
@@ -483,7 +649,35 @@
     });
     const typeKeys = Object.keys(byType).sort((a, b) => byType[b] - byType[a]);
 
+    const p = profile();
+    const dayStarts = keys.map((k, i) => {
+      const d = C.startOfDay(Date.now());
+      d.setDate(d.getDate() - (29 - i));
+      return d.getTime();
+    });
+    const allDoses = C.toDoses(logs.filter(l => Date.parse(l.timestamp) > dayStarts[0] - 3 * 86400000));
+    const peaks = C.dailyPeaks(allDoses, dayStarts, p).map(v => Math.round(v * 10) / 10);
+
     if (window.Chart) {
+      if (charts.peak) charts.peak.destroy();
+      const peakSets = [{ label: 'Peak ng/mL', data: peaks, borderColor: '#0f766e',
+        backgroundColor: 'rgba(15,118,110,.15)', fill: true, pointRadius: 2, borderWidth: 2, tension: 0.2 }];
+      const ceiling = num(settings.zoneMax);
+      if (ceiling !== null) {
+        peakSets.push({ label: 'Your ceiling', data: keys.map(() => ceiling), borderColor: 'rgba(245,158,11,.9)',
+          borderDash: [4, 3], borderWidth: 1, pointRadius: 0, fill: false });
+      }
+      charts.peak = new Chart($('peakChart'), {
+        type: 'line',
+        data: { labels: keys.map(k => k.slice(5)), datasets: peakSets },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: ceiling !== null } },
+          scales: { y: { beginAtZero: true, title: { display: true, text: 'ng/mL' } } }
+        }
+      });
+
       if (charts.trend) charts.trend.destroy();
       charts.trend = new Chart($('trendChart'), {
         type: 'bar',
@@ -517,14 +711,29 @@
     const daysWithUse = data.filter(v => v > 0).length;
     const cravings = inRange.map(l => Number(l.craving)).filter(v => v > 0);
     const avgCraving = cravings.length ? cravings.reduce((a, b) => a + b, 0) / cravings.length : null;
-    const items = [
+    const activePeaks = peaks.filter(v => v > 0);
+    const spend = inRange.reduce((sum, l) => sum + (Number(l.cost) || 0), 0);
+    const lo = num(settings.zoneMin) || 0;
+    const hi = num(settings.zoneMax) === null ? Infinity : num(settings.zoneMax);
+    const items = [];
+    if (activePeaks.length) {
+      items.push(`Average daily peak: ${(activePeaks.reduce((a, b) => a + b, 0) / activePeaks.length).toFixed(1)} ng/mL; highest: ${Math.max(...activePeaks).toFixed(1)} ng/mL`);
+    }
+    if (lo > 0 || hi !== Infinity) {
+      const now = Date.now();
+      const tir = C.timeInRange(allDoses, now - 7 * 86400000, now, lo, hi, p, 10);
+      items.push(`Time in target range, last 7 days: ${fmtDuration(tir.inRange / 7)} per day`
+        + (hi !== Infinity ? `; above ceiling ${fmtDuration(tir.above / 7)} per day` : ''));
+    }
+    if (spend > 0) items.push(`Spent on logged products, last 30 days: ${spend.toFixed(2)}`);
+    items.push(
       `Average ~${(total30 / 30).toFixed(1)} mg/day over the last 30 days`,
       `Days with any nicotine: ${daysWithUse} of 30`,
       `Most used product type: ${typeKeys.length ? typeLabel(typeKeys[0]) : '—'}`,
       `Highest single day: ${Math.max(...data, 0).toFixed(1)} mg`,
       `Average craving when logging: ${avgCraving === null ? '—' : avgCraving.toFixed(1) + '/10'}`,
       `Total entries: ${logs.length}`
-    ];
+    );
     $('insights').innerHTML = items.map(i => `<li>${escapeHtml(i)}</li>`).join('');
   }
 
@@ -539,6 +748,10 @@
       : '';
     $('halfLife').value = settings.halfLifeH || '';
     $('showCotinine').checked = settings.showCotinine !== false;
+    $('zoneMin').value = num(settings.zoneMin) === null ? '' : settings.zoneMin;
+    $('zoneMax').value = num(settings.zoneMax) === null ? '' : settings.zoneMax;
+    $('bedtime').value = settings.bedtime || '';
+    $('sleepLimit').value = num(settings.sleepLimit) === null ? '' : settings.sleepLimit;
   }
 
   function saveSettings() {
@@ -556,6 +769,17 @@
       toast('Half-life should be between 0.5 and 6 hours');
       return;
     }
+    const zoneMin = parseFloat($('zoneMin').value);
+    const zoneMax = parseFloat($('zoneMax').value);
+    const sleepLimit = parseFloat($('sleepLimit').value);
+    if (zoneMin > 0 && zoneMax > 0 && zoneMax <= zoneMin) {
+      toast('The range ceiling must be higher than the floor');
+      return;
+    }
+    settings.zoneMin = zoneMin > 0 ? zoneMin : null;
+    settings.zoneMax = zoneMax > 0 ? zoneMax : null;
+    settings.bedtime = $('bedtime').value || '';
+    settings.sleepLimit = sleepLimit > 0 ? sleepLimit : null;
     settings.dailyGoal = isFinite(goal) && goal >= 0 ? goal : null;
     settings.trackStreak = $('trackStreak').checked;
     settings.weightKg = weightKg;
@@ -567,7 +791,72 @@
     toast('Settings saved');
   }
 
+  // ---- Saved products ---------------------------------------------------
+
+  function setupPresets() {
+    const updateMg = () => {
+      const type = $('presetType').value;
+      $('presetStrengthHint').textContent = C.PRODUCTS[type].strengthHint;
+      $('presetMg').value = C.estimateAbsorbedMg(type, 1, parseFloat($('presetStrength').value));
+    };
+    $('presetType').addEventListener('change', updateMg);
+    $('presetStrength').addEventListener('input', updateMg);
+    $('presetForm').addEventListener('submit', e => {
+      e.preventDefault();
+      const name = $('presetName').value.trim().slice(0, 40);
+      const mg = parseFloat($('presetMg').value);
+      if (!name || !(mg > 0)) { toast('Enter a name and an absorbed amount'); return; }
+      const price = parseFloat($('presetPrice').value);
+      settings.presets.push({
+        id: C.newId(),
+        name,
+        type: $('presetType').value,
+        strength: parseFloat($('presetStrength').value) || null,
+        mg,
+        price: price > 0 ? price : null
+      });
+      saveSettingsStorage();
+      $('presetForm').reset();
+      updateMg();
+      renderPresets();
+      toast('Product added');
+    });
+    updateMg();
+    renderPresets();
+  }
+
+  function renderPresets() {
+    $('presetList').innerHTML = settings.presets.length
+      ? settings.presets.map(p => `<div class="log-item">
+          <div><strong>${escapeHtml(p.name)}</strong>
+            <div class="meta">${escapeHtml(typeLabel(p.type))} · ~${Number(p.mg)} mg absorbed${p.price ? ' · ' + Number(p.price).toFixed(2) + ' each' : ''}</div>
+          </div>
+          <div class="actions"><button data-action="delete-preset" data-id="${escapeHtml(p.id)}">Remove</button></div>
+        </div>`).join('')
+      : '<p class="small">No saved products yet.</p>';
+  }
+
+  function deletePreset(id) {
+    settings.presets = settings.presets.filter(p => p.id !== id);
+    saveSettingsStorage();
+    renderPresets();
+  }
+
   // ---- Data --------------------------------------------------------------
+
+  function printReport() {
+    // Show the dashboard, history and stats together so the charts have a size, then print.
+    document.body.classList.add('printing');
+    renderAll();
+    renderCharts();
+    const done = () => {
+      document.body.classList.remove('printing');
+      window.removeEventListener('afterprint', done);
+    };
+    window.addEventListener('afterprint', done);
+    setTimeout(() => window.print(), 300);
+  }
+
 
   function exportCSV() {
     if (logs.length === 0) { toast('No data to export'); return; }
@@ -604,10 +893,11 @@
   function clearData() {
     if (!confirm('This will permanently delete all logs and settings on this device. Continue?')) return;
     logs = [];
-    settings = { ...DEFAULT_SETTINGS };
+    settings = { ...DEFAULT_SETTINGS, presets: [] };
     localStorage.removeItem(STORAGE_KEY);
     localStorage.removeItem(SETTINGS_KEY);
     fillSettingsForm();
+    renderPresets();
     resetForm();
     renderAll();
     toast('All data cleared');

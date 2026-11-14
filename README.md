@@ -3,15 +3,20 @@
 A simple, private, browser-based nicotine tracker that estimates how much nicotine is in your blood, with an optional Apple Watch companion.
 
 ## Features
-- Estimated blood nicotine level (ng/mL) right now, with a curve of the last 12 hours and a 6-hour projection
+- Estimated blood nicotine level (ng/mL) right now, with a curve of the last 12, 24 or 48 hours and a projection
 - Peak level today, and when the level is expected to fall below 1 ng/mL
+- Target range: set your own floor and ceiling, see the band on the chart, time spent in range, and when you will drop below it
+- "If taken now" prediction of the peak a dose would produce, before you log it
+- Sleep forecast: estimated level at bedtime and the latest time for another dose that stays under your limit
+- Saved products (name, strength, price) for one-tap logging
 - Estimated cotinine, the longer-lived marker that lab tests measure (optional)
 - Quick daily logging for cigarettes, vapes, pouches, gum, patches, and other products
 - Rough estimated absorbed nicotine (mg) per entry, using labelled strength where it helps
 - Craving intensity, mood, and notes; entries can be edited or deleted
 - Today dashboard with totals and optional daily goal progress
 - History with filters, CSV export and CSV import
-- Charts: 30-day trend and product type breakdown
+- Charts: 30-day daily peak level, daily absorbed dose, and product type breakdown
+- Printable report (save as PDF from the print dialog)
 - Streak tracking (days at or under an optional goal)
 - All data stored locally in your browser (localStorage) — nothing leaves your device
 - Mobile-friendly, works offline, and installable as a Progressive Web App
@@ -46,11 +51,16 @@ All figures are estimates from population averages. They are not measurements of
 No accounts, no servers, no tracking. Your data stays on the device where you use the app. Use the CSV export to back up, and CSV import to restore or move to another device.
 
 ## Development
-The model and data helpers have unit tests. With Node 20 or later:
+The model and data helpers have unit tests, and a browser smoke test drives the real app in headless Chromium. With Node 20 or later:
 
 ```
-npm test
+npm test                 # unit tests, no install needed
+npm ci
+npx playwright install chromium
+npm run test:browser     # browser smoke test
 ```
+
+GitHub Actions runs both on every push and pull request (`.github/workflows/ci.yml`). A second workflow builds the watch app on macOS when files under `watchos/` change.
 
 There is no build step. Chart.js is vendored in `web/vendor/` so the app works offline.
 
@@ -61,5 +71,5 @@ See `watchos/` for the SwiftUI starter and how to open it in Xcode.
 - `web/` — full browser app (HTML/CSS/JS + PWA)
   - `core.js` — blood-level model, estimates, streaks, CSV
   - `app.js` — user interface
-- `tests/` — unit tests for `core.js`
+- `tests/` — unit tests for `core.js` and the browser smoke test
 - `watchos/` — watchOS Swift starter

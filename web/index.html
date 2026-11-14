@@ -49,7 +49,14 @@
             <span class="stat-value small-value" id="cotNow">—</span>
           </div>
         </div>
+        <div id="zoneInfo" class="info-lines"></div>
+        <div class="range-toggle" role="group" aria-label="Chart range">
+          <button class="chip" data-action="chart-range" data-hours="12">12 h</button>
+          <button class="chip" data-action="chart-range" data-hours="24">24 h</button>
+          <button class="chip" data-action="chart-range" data-hours="48">48 h</button>
+        </div>
         <div class="chart-box"><canvas id="bloodChart"></canvas></div>
+        <div id="sleepInfo" class="info-lines"></div>
         <p class="small" id="bloodNote"></p>
       </div>
 
@@ -122,6 +129,7 @@
           <label>Estimated absorbed nicotine (mg)
             <input type="number" id="estimatedMg" min="0" step="0.1" placeholder="auto or custom">
             <span class="hint">Rough estimate only — varies widely by person and product. Edit it if you know better.</span>
+            <span class="hint predict" id="logPredict"></span>
           </label>
           <label>Craving intensity (1–10)
             <input type="range" id="craving" min="1" max="10" value="5">
@@ -173,6 +181,10 @@
     <!-- Stats -->
     <section id="stats" class="panel">
       <div class="card">
+        <h2>Daily peak blood level (30 days)</h2>
+        <div class="chart-box"><canvas id="peakChart"></canvas></div>
+      </div>
+      <div class="card">
         <h2>Daily absorbed nicotine (30 days)</h2>
         <div class="chart-box"><canvas id="trendChart"></canvas></div>
       </div>
@@ -183,6 +195,7 @@
       <div class="card">
         <h3>Insights</h3>
         <ul id="insights" class="insights"></ul>
+        <button class="btn secondary no-print" data-action="print">Print / save as PDF</button>
       </div>
     </section>
 
@@ -201,8 +214,32 @@
           <span class="hint">Heavier bodies dilute the same dose more. 70 kg is assumed if left empty.</span>
         </label>
         <label>Nicotine half-life (hours)
-          <input type="number" id="halfLife" min="0.5" max="6" step="0.1" placeholder="2">
+          <span class="inline-row">
+            <input type="number" id="halfLife" min="0.5" max="6" step="0.1" placeholder="2">
+            <select id="metabolism" aria-label="Metabolism preset">
+              <option value="">Preset…</option>
+              <option value="3">Slow (3 h)</option>
+              <option value="2">Average (2 h)</option>
+              <option value="1.5">Fast (1.5 h)</option>
+            </select>
+          </span>
           <span class="hint">About 2 hours on average; typically 1–4 depending on the person.</span>
+        </label>
+        <h2>Target range</h2>
+        <label>Blood level you want to stay within (ng/mL)
+          <span class="inline-row">
+            <input type="number" id="zoneMin" min="0" step="0.5" placeholder="Floor" aria-label="Range floor">
+            <input type="number" id="zoneMax" min="0" step="0.5" placeholder="Ceiling" aria-label="Range ceiling">
+          </span>
+          <span class="hint">Optional. Shows the range on the chart, time spent in it, and when you will drop below it. The app does not suggest values; choose your own.</span>
+        </label>
+        <h2>Sleep</h2>
+        <label>Usual bedtime
+          <input type="time" id="bedtime">
+        </label>
+        <label>Level you want to be under at bedtime (ng/mL)
+          <input type="number" id="sleepLimit" min="0" step="0.5" placeholder="e.g. 5">
+          <span class="hint">Optional. Nicotine is a stimulant; with both set, the app forecasts your bedtime level and the latest time for another dose.</span>
         </label>
         <label class="check">
           <input type="checkbox" id="showCotinine"> Show estimated cotinine (the longer-lived marker that lab tests measure)
@@ -216,6 +253,37 @@
           <input type="checkbox" id="trackStreak"> Track consecutive days at or under goal
         </label>
         <button class="btn primary" data-action="save-settings">Save Settings</button>
+      </div>
+      <div class="card">
+        <h2>My products</h2>
+        <p class="small">Save the products you actually use for one-tap logging with the right strength.</p>
+        <div id="presetList" class="log-list"></div>
+        <form id="presetForm" class="preset-form">
+          <label>Name
+            <input type="text" id="presetName" maxlength="40" placeholder="e.g. Zyn Cool Mint 6" required>
+          </label>
+          <label>Type
+            <select id="presetType">
+              <option value="cigarette">Cigarette</option>
+              <option value="vape">Vape / E-cig</option>
+              <option value="pouch" selected>Nicotine Pouch</option>
+              <option value="gum">Gum / Lozenge</option>
+              <option value="patch">Patch</option>
+              <option value="other">Other</option>
+            </select>
+          </label>
+          <label>Strength
+            <input type="number" id="presetStrength" min="0" step="0.1">
+            <span class="hint" id="presetStrengthHint"></span>
+          </label>
+          <label>Absorbed per unit (mg)
+            <input type="number" id="presetMg" min="0" step="0.1" required>
+          </label>
+          <label>Price per unit (optional)
+            <input type="number" id="presetPrice" min="0" step="0.01">
+          </label>
+          <button type="submit" class="btn secondary">Add product</button>
+        </form>
       </div>
       <div class="card">
         <h3>Data</h3>
@@ -241,6 +309,7 @@
       <h3>Quick Log</h3>
       <div class="quick-products" id="quickProducts"></div>
       <label>Quantity <input type="number" id="quickQty" value="1" min="0.1" step="0.1"></label>
+      <p class="small predict" id="quickPredict"></p>
       <label>Craving <input type="range" id="quickCraving" min="1" max="10" value="5"></label>
       <div class="modal-actions">
         <button class="btn primary" data-action="save-quick">Save</button>

@@ -197,3 +197,34 @@ label.check input { width: auto; margin-top: 0.3rem; }
   .stat-grid { grid-template-columns: 1fr 1fr; }
   .tabs { font-size: 0.85rem; }
 }
+.info-lines { font-size: 0.85rem; margin: 0.5rem 0; }
+.info-lines p { margin: 0.2rem 0; }
+.info-lines .ok { color: var(--accent); font-weight: 600; }
+.info-lines .warn { color: #b45309; font-weight: 600; }
+.info-lines .over { color: var(--danger); font-weight: 600; }
+.range-toggle { display: flex; gap: 0.35rem; justify-content: flex-end; margin-bottom: 0.25rem; }
+.chip {
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 0.2rem 0.65rem;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+.chip.active { background: var(--accent); border-color: var(--accent); color: white; }
+.predict { color: var(--accent); min-height: 1.2em; }
+.inline-row input { min-width: 0; }
+.preset-form { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--border); }
+.quick-products .preset { grid-column: 1 / -1; text-align: left; }
+.quick-products .preset small { display: block; opacity: .75; }
+
+@media print {
+  header .tagline, .tabs, .quick-actions, .modal, .toast, .no-print, .range-toggle,
+  .log-item .actions, #log, #settings { display: none !important; }
+  body { background: white; padding: 0; }
+  .panel { display: block; max-width: none; padding: 0 0.5rem; }
+  .card { box-shadow: none; break-inside: avoid; }
+}
+body.printing .panel { display: block; }
+body.printing #log, body.printing #settings { display: none; }
