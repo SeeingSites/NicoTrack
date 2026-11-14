@@ -228,3 +228,30 @@ label.check input { width: auto; margin-top: 0.3rem; }
 }
 body.printing .panel { display: block; }
 body.printing #log, body.printing #settings { display: none; }
+
+.catalog { margin-top: 1rem; }
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0b1220;
+    --card: #131c2e;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --accent: #2dd4bf;
+    --accent-light: #5eead4;
+    --border: #26324a;
+    --shadow: none;
+  }
+  input, select, textarea { background: #0b1220; color: var(--text); }
+  .log-item, .quick-products button { background: #1b263b; color: var(--text); }
+  .btn.secondary, .progress-bar { background: #26324a; color: var(--text); }
+  .btn.primary, .tab.active, .chip.active, .quick-products button.selected { color: #04201d; }
+  .modal-content { background: var(--card); }
+  .toast { background: #e2e8f0; color: #0b1220; }
+  .info-lines .warn { color: #fbbf24; }
+  .info-lines .over, .log-item .actions button { color: #f87171; }
+  .log-item .actions button.edit { color: var(--accent); }
+}
+@media print {
+  :root { --bg: #fff; --card: #fff; --text: #0f172a; --muted: #64748b; --accent: #0f766e; --border: #e2e8f0; }
+}

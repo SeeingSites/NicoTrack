@@ -1,6 +1,6 @@
 // Service worker for offline use / installable PWA.
 // Network-first: updates show up as soon as you are online; the cache is the offline fallback.
-const CACHE = 'nicotrack-v3';
+const CACHE = 'nicotrack-v4';
 const ASSETS = [
   './',
   './index.html',
