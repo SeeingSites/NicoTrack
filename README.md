@@ -8,13 +8,18 @@ A simple, private, browser-based nicotine tracker that estimates how much nicoti
 - Target range: set your own floor and ceiling, see the band on the chart, time spent in range, and when you will drop below it
 - "If taken now" prediction of the peak a dose would produce, before you log it
 - Sleep forecast: estimated level at bedtime and the latest time for another dose that stays under your limit
-- Saved products (name, strength, price) for one-tap logging
+- Saved products (name, strength, price) for one-tap logging, with a catalogue of common pouches, gum, patches and vapes
+- One-tap repeat of your last dose
+- Calibration against a blood cotinine lab result, to scale the estimates to your body
+- Dosing pattern: when in the day you dose, typical gap between doses, and your level when you redose
+- Optional alerts when you drop below your range or approach your last-dose time (while the app is open)
 - Estimated cotinine, the longer-lived marker that lab tests measure (optional)
 - Quick daily logging for cigarettes, vapes, pouches, gum, patches, and other products
 - Rough estimated absorbed nicotine (mg) per entry, using labelled strength where it helps
 - Craving intensity, mood, and notes; entries can be edited or deleted
 - Today dashboard with totals and optional daily goal progress
-- History with filters, CSV export and CSV import
+- History with filters, CSV export and import, and a full JSON backup that includes settings
+- Light and dark mode, following your device
 - Charts: 30-day daily peak level, daily absorbed dose, and product type breakdown
 - Printable report (save as PDF from the print dialog)
 - Streak tracking (days at or under an optional goal)
@@ -48,7 +53,7 @@ The contributions of all doses are added together.
 All figures are estimates from population averages. They are not measurements of your blood. Real levels differ several-fold between people and with how a product is used (puff depth, how long a pouch is kept in, and so on). This tool is for personal awareness and tracking, not medical advice.
 
 ## Privacy
-No accounts, no servers, no tracking. Your data stays on the device where you use the app. Use the CSV export to back up, and CSV import to restore or move to another device.
+No accounts, no servers, no tracking. Your data stays on the device where you use the app. Use the full backup to save everything, and restore it on the same or another device. CSV export gives you just the entries for use in a spreadsheet.
 
 ## Development
 The model and data helpers have unit tests, and a browser smoke test drives the real app in headless Chromium. With Node 20 or later:

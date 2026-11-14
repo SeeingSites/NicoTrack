@@ -213,3 +213,42 @@ test('dailyPeaks reports one peak per day', () => {
   assert.ok(peaks[1] > 5.5 && peaks[1] < 6.6);
   assert.ok(peaks[2] > 11 && peaks[2] < 13.3);
 });
+
+test('calibration scales levels to match a measured cotinine value', () => {
+  const logs = [];
+  for (let h = -240; h <= 0; h++) logs.push(log('cigarette', 1, h));
+  const doses = C.toDoses(logs);
+  const modelled = C.cotinineLevel(doses, T0, profile);
+  const cal = C.calibrationFromCotinine(doses, T0, modelled * 1.5, profile);
+  assert.equal(cal.factor, 1.5);
+  const scaled = Object.assign({ scale: cal.factor }, profile);
+  assert.ok(Math.abs(C.cotinineLevel(doses, T0, scaled) - modelled * 1.5) < 0.01);
+  assert.ok(Math.abs(C.nicotineLevel(doses, T0, scaled) / C.nicotineLevel(doses, T0, profile) - 1.5) < 1e-9);
+  // An existing calibration does not compound.
+  assert.equal(C.calibrationFromCotinine(doses, T0, modelled * 1.5, scaled).factor, 1.5);
+  assert.ok(C.calibrationFromCotinine(doses, T0, modelled * 10, profile).error);
+  assert.ok(C.calibrationFromCotinine([], T0, 200, profile).error);
+  assert.ok(C.calibrationFromCotinine(doses, T0, 0, profile).error);
+});
+
+test('dosingPattern summarises hours, gaps and level at dosing', () => {
+  const base = new Date(2026, 2, 10, 9, 0).getTime();
+  const at = (h, mg) => ({ type: 'cigarette', estimatedMg: mg, timestamp: new Date(base + h * HOUR).toISOString() });
+  const p = C.dosingPattern([at(0, 1), at(2, 1), at(4, 1), at(24, 2)], profile);
+  assert.equal(p.count, 4);
+  assert.equal(p.byHour[9], 3);
+  assert.equal(p.byHour[11], 1);
+  assert.equal(p.byHour[13], 1);
+  assert.equal(p.medianGapMin, 120);          // the 20 h overnight gap is ignored
+  assert.ok(p.avgLevelAtDose > 0.5 && p.avgLevelAtDose < 4);
+  assert.equal(C.dosingPattern([], profile).medianGapMin, null);
+});
+
+test('catalogue entries are valid products with usable estimates', () => {
+  assert.ok(C.CATALOG.length > 10);
+  C.CATALOG.forEach(c => {
+    assert.ok(C.PRODUCTS[c.type], c.name);
+    assert.ok(C.estimateAbsorbedMg(c.type, 1, c.strength) > 0, c.name);
+  });
+  assert.equal(new Set(C.CATALOG.map(c => c.name)).size, C.CATALOG.length);
+});

@@ -67,6 +67,18 @@ enum BloodModel {
             .reduce(0.0) { $0 + amount(of: $1, at: date) }
         return total / (vdLitresPerKg * weight) * 1000
     }
+
+    /// First time at or after `date` when the level is below `threshold`,
+    /// or nil if it stays at or above it for the next 48 hours.
+    static func dropsBelow(_ threshold: Double, logs: [LogEntry], from date: Date, weightKg: Double?) -> Date? {
+        var t = date
+        let end = date.addingTimeInterval(48 * 3600)
+        while t <= end {
+            if level(of: logs, at: t, weightKg: weightKg) < threshold { return t }
+            t = t.addingTimeInterval(120)
+        }
+        return nil
+    }
 }
 
 class Store: ObservableObject {
@@ -78,6 +90,16 @@ class Store: ObservableObject {
         didSet { saveSetting(weightKg, forKey: weightKey) }
     }
 
+    /// Optional target range in ng/mL.
+    @Published var zoneMin: Double? {
+        didSet { saveSetting(zoneMin, forKey: zoneMinKey) }
+    }
+    @Published var zoneMax: Double? {
+        didSet { saveSetting(zoneMax, forKey: zoneMaxKey) }
+    }
+
+    private let zoneMinKey = "nicotrack_watch_zone_min"
+    private let zoneMaxKey = "nicotrack_watch_zone_max"
     private let key = "nicotrack_watch_logs"
     private let goalKey = "nicotrack_watch_goal"
     private let weightKey = "nicotrack_watch_weight"
@@ -107,6 +129,11 @@ class Store: ObservableObject {
 
     func bloodLevel(at date: Date) -> Double {
         BloodModel.level(of: logs, at: date, weightKg: weightKg)
+    }
+
+    /// When the level next falls below `threshold` (nil if not within 48 hours).
+    func dropsBelow(_ threshold: Double, from date: Date) -> Date? {
+        BloodModel.dropsBelow(threshold, logs: logs, from: date, weightKg: weightKg)
     }
 
     /// Consecutive days at or under the goal, ending today. Days before the
@@ -150,5 +177,7 @@ class Store: ObservableObject {
         }
         dailyGoal = UserDefaults.standard.object(forKey: goalKey) as? Double
         weightKg = UserDefaults.standard.object(forKey: weightKey) as? Double
+        zoneMin = UserDefaults.standard.object(forKey: zoneMinKey) as? Double
+        zoneMax = UserDefaults.standard.object(forKey: zoneMaxKey) as? Double
     }
 }

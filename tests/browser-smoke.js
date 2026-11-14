@@ -157,6 +157,59 @@ function serve() {
   await page.waitForFunction(n => JSON.parse(localStorage.getItem('nicotrack_logs_v1') || '[]').length === n, before - 1);
   assert.equal(await page.inputValue('#weight'), '176');
 
+  // Repeat-last button logs another of the most recent entry.
+  await page.click('[data-tab=dashboard]');
+  const n0 = await logCount();
+  assert.equal(await page.isVisible('#repeatBtn'), true);
+  await page.click('#repeatBtn');
+  assert.equal(await logCount(), n0 + 1);
+
+  // Escape closes the quick log.
+  await page.click('[data-action=open-quick]');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#quickModal.show').count(), 0);
+
+  // Catalogue adds a saved product once.
+  await page.click('[data-tab=settings]');
+  const presets0 = await page.locator('#presetList .log-item').count();
+  await page.selectOption('#catalogSelect', { label: 'Zyn 6 mg (~2.7 mg absorbed)' });
+  await page.selectOption('#catalogSelect', { label: 'Zyn 6 mg (~2.7 mg absorbed)' });
+  assert.equal(await page.locator('#presetList .log-item').count(), presets0 + 1);
+
+  // Calibration against a cotinine result changes the estimate; removing it restores it.
+  const cot0 = parseInt(await text('#cotNow'), 10);
+  assert.ok(cot0 > 20, `cotinine ${cot0}`);
+  await page.fill('#calValue', String(cot0 * 2));
+  await page.click('[data-action=calibrate]');
+  assert.match(await text('#calStatus'), /multiplied by (1\.9|2|2\.0)\d?/);
+  const cot1 = parseInt(await text('#cotNow'), 10);
+  assert.ok(Math.abs(cot1 - cot0 * 2) <= cot0 * 0.1, `calibrated cotinine ${cot1} vs ${cot0 * 2}`);
+  await page.fill('#calValue', '99999');
+  await page.click('[data-action=calibrate]');
+  assert.match(await text('#toast'), /too far from the estimate/);
+
+  // Full backup restores entries, settings, products and calibration after a wipe.
+  const [backupDl] = await Promise.all([
+    page.waitForEvent('download'),
+    page.click('[data-action=export-backup]')
+  ]);
+  const backup = path.join(tmp, 'backup.json');
+  await backupDl.saveAs(backup);
+  const nBackup = await logCount();
+  await page.click('[data-action=clear]');
+  assert.equal(await logCount(), 0);
+  assert.equal(await page.locator('#presetList .log-item').count(), 0);
+  await page.setInputFiles('#backupFile', backup);
+  await page.waitForFunction(n => JSON.parse(localStorage.getItem('nicotrack_logs_v1') || '[]').length === n, nBackup);
+  assert.equal(await page.locator('#presetList .log-item').count(), presets0 + 1);
+  assert.equal(await page.inputValue('#zoneMin'), '5');
+  assert.match(await text('#calStatus'), /Calibrated/);
+  const bad = path.join(tmp, 'bad.json');
+  fs.writeFileSync(bad, '{"hello":1}');
+  await page.setInputFiles('#backupFile', bad);
+  await page.waitForFunction(() => /not a NicoTrack backup/.test(document.getElementById('toast').textContent));
+  await page.click('[data-action=clear-calibration]');
+
   // Offline: the service worker serves the app, charts included.
   await page.evaluate(() => navigator.serviceWorker.ready);
   await page.reload();
@@ -165,6 +218,34 @@ function serve() {
   await page.click('[data-tab=stats]');
   assert.match(await text('#insights'), /Average/);
   await ctx.setOffline(false);
+
+  // Alerts: falling below the range floor raises a notification (and a toast).
+  await ctx.grantPermissions(['notifications']);
+  const alertPage = await ctx.newPage();
+  alertPage.on('pageerror', e => errors.push('pageerror: ' + e.message));
+  await alertPage.clock.install({ time: new Date() });
+  await alertPage.goto(base + '/index.html');
+  await alertPage.evaluate(() => {
+    localStorage.setItem('nicotrack_logs_v1', JSON.stringify([{
+      id: 'a1', type: 'pouch', label: '', quantity: 1, strength: 6, estimatedMg: 2.7, durationH: null,
+      cost: null, craving: 5, mood: '', notes: '', timestamp: new Date(Date.now() - 30 * 60000).toISOString()
+    }]));
+    localStorage.setItem('nicotrack_settings_v1', JSON.stringify({ zoneMin: 5, alerts: true }));
+  });
+  await alertPage.reload();
+  assert.match(await alertPage.textContent('#zoneInfo'), /In your target range/);
+  await alertPage.clock.fastForward('04:00:00');
+  await alertPage.waitForFunction(() => /under your 5 ng\/mL floor/.test(document.getElementById('toast').textContent));
+  assert.match(await alertPage.textContent('#zoneInfo'), /Below your target range/);
+
+  // Dark mode renders without errors.
+  const dark = await browser.newContext({ colorScheme: 'dark' });
+  const darkPage = await dark.newPage();
+  darkPage.on('pageerror', e => errors.push('pageerror: ' + e.message));
+  await darkPage.goto(base + '/index.html');
+  await darkPage.click('[data-tab=stats]');
+  assert.equal(await darkPage.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(11, 18, 32)');
+  await dark.close();
 
   assert.deepEqual(errors, []);
   await browser.close();

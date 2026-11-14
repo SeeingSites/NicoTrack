@@ -46,6 +46,33 @@
       strengthHint: 'Not used — enter the estimate directly' }
   };
 
+  // Common products for quick setup. Strengths are label values; check your pack.
+  const CATALOG = [
+    { name: 'Zyn 3 mg', type: 'pouch', strength: 3 },
+    { name: 'Zyn 6 mg', type: 'pouch', strength: 6 },
+    { name: 'Velo 2 mg', type: 'pouch', strength: 2 },
+    { name: 'Velo 4 mg', type: 'pouch', strength: 4 },
+    { name: 'Velo 7 mg', type: 'pouch', strength: 7 },
+    { name: 'on! 2 mg', type: 'pouch', strength: 2 },
+    { name: 'on! 4 mg', type: 'pouch', strength: 4 },
+    { name: 'on! 8 mg', type: 'pouch', strength: 8 },
+    { name: 'Rogue 3 mg', type: 'pouch', strength: 3 },
+    { name: 'Rogue 6 mg', type: 'pouch', strength: 6 },
+    { name: 'Nicotine gum 2 mg', type: 'gum', strength: 2 },
+    { name: 'Nicotine gum 4 mg', type: 'gum', strength: 4 },
+    { name: 'Nicotine lozenge 2 mg', type: 'gum', strength: 2 },
+    { name: 'Nicotine lozenge 4 mg', type: 'gum', strength: 4 },
+    { name: 'Patch 7 mg', type: 'patch', strength: 7 },
+    { name: 'Patch 14 mg', type: 'patch', strength: 14 },
+    { name: 'Patch 21 mg', type: 'patch', strength: 21 },
+    { name: 'Vape 20 mg/mL (salt)', type: 'vape', strength: 20 },
+    { name: 'Vape 50 mg/mL (salt)', type: 'vape', strength: 50 },
+    { name: 'Vape 3 mg/mL (freebase)', type: 'vape', strength: 3 },
+    { name: 'Vape 6 mg/mL (freebase)', type: 'vape', strength: 6 },
+    { name: 'Cigarette (regular)', type: 'cigarette', strength: null },
+    { name: 'Cigar / cigarillo (not inhaled)', type: 'other', strength: null }
+  ];
+
   function round1(n) { return Math.round(n * 10) / 10; }
 
   // Rough absorbed nicotine (mg) for a log entry.
@@ -68,7 +95,9 @@
     const p = profile || {};
     const weightKg = p.weightKg > 0 ? p.weightKg : DEFAULT_WEIGHT_KG;
     const halfLifeH = p.halfLifeH > 0 ? p.halfLifeH : DEFAULT_HALF_LIFE_H;
-    return { weightKg, halfLifeH, ke: LN2 / (halfLifeH * 60) };
+    // scale: personal calibration factor from a lab test (1 = population average).
+    const scale = p.scale > 0 ? p.scale : 1;
+    return { weightKg, halfLifeH, scale, ke: LN2 / (halfLifeH * 60) };
   }
 
   // Convert stored log entries into doses for the model.
@@ -120,7 +149,7 @@
   // Estimated plasma nicotine in ng/mL.
   function nicotineLevel(doses, tMs, profile) {
     const p = resolveProfile(profile);
-    return (totalAmount(doses, tMs, p.ke) / (NIC_VD_L_PER_KG * p.weightKg)) * 1000;
+    return (totalAmount(doses, tMs, p.ke) / (NIC_VD_L_PER_KG * p.weightKg)) * 1000 * p.scale;
   }
 
   function nicotineSeries(doses, fromMs, toMs, stepMin, profile) {
@@ -151,7 +180,48 @@
       else cot = cot * Math.exp(-kc * h) + formation * (1 - Math.exp(-kc * h)) / kc;
       t += step * MIN;
     }
-    return (cot / (COT_VD_L_PER_KG * p.weightKg)) * 1000;
+    return (cot / (COT_VD_L_PER_KG * p.weightKg)) * 1000 * p.scale;
+  }
+
+  // Personal calibration from a blood (serum/plasma) cotinine test: the ratio of
+  // the measured value to what the uncalibrated model predicts for that moment.
+  // Returns { factor } or { error }.
+  function calibrationFromCotinine(doses, testMs, measuredNgMl, profile) {
+    if (!(measuredNgMl > 0)) return { error: 'Enter the measured cotinine value' };
+    const modelled = cotinineLevel(doses, testMs, Object.assign({}, profile, { scale: 1 }));
+    if (modelled < 10) return { error: 'Not enough logged use in the days before that test to calibrate' };
+    const factor = measuredNgMl / modelled;
+    if (factor < 0.25 || factor > 4) {
+      return { error: 'That result is too far from the estimate to calibrate — check the value, unit and your logs' };
+    }
+    return { factor: Math.round(factor * 100) / 100, modelled };
+  }
+
+  // Dosing pattern: absorbed mg by hour of day, gap between doses, and the
+  // estimated level at the moment each dose was taken.
+  function dosingPattern(logs, profile) {
+    const valid = (logs || []).filter(l => isFinite(Date.parse(l.timestamp)) && Number(l.estimatedMg) > 0)
+      .sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
+    const byHour = new Array(24).fill(0);
+    const doses = toDoses(valid);
+    const gaps = [];
+    let levelSum = 0;
+    valid.forEach((l, i) => {
+      const t = Date.parse(l.timestamp);
+      byHour[new Date(t).getHours()] += Number(l.estimatedMg);
+      levelSum += nicotineLevel(doses, t, profile);
+      if (i > 0) {
+        const gap = (t - Date.parse(valid[i - 1].timestamp)) / MIN;
+        if (gap < 12 * 60) gaps.push(gap); // ignore overnight breaks
+      }
+    });
+    gaps.sort((a, b) => a - b);
+    return {
+      count: valid.length,
+      byHour,
+      medianGapMin: gaps.length ? gaps[Math.floor(gaps.length / 2)] : null,
+      avgLevelAtDose: valid.length ? levelSum / valid.length : null
+    };
   }
 
   // Headline numbers for the dashboard.
@@ -388,9 +458,10 @@
   }
 
   return {
-    PRODUCTS, DEFAULT_WEIGHT_KG, DEFAULT_HALF_LIFE_H, DEFAULT_PATCH_HOURS, CLEAR_THRESHOLD_NG_ML,
+    PRODUCTS, CATALOG, DEFAULT_WEIGHT_KG, DEFAULT_HALF_LIFE_H, DEFAULT_PATCH_HOURS, CLEAR_THRESHOLD_NG_ML,
     NIC_VD_L_PER_KG, COT_FRACTION, COT_MW_RATIO, COT_VD_L_PER_KG, COT_HALF_LIFE_MIN,
     estimateAbsorbedMg, toDoses, doseAmount, nicotineLevel, nicotineSeries, cotinineLevel,
+    calibrationFromCotinine, dosingPattern,
     timeInRange, dropsBelowAt, peakBetween, makeDose, latestDoseTime, dailyPeaks,
     summarize, dayKey, startOfDay, totalsByDay, calculateStreak,
     toCSV, fromCSV, mergeLogs, newId

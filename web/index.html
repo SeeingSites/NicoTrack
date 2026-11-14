@@ -7,6 +7,7 @@
   <meta name="description" content="Private, local-only nicotine tracker. Log mixed products, see estimated blood nicotine levels, track goals. Data stays on your device.">
   <link rel="manifest" href="manifest.json">
   <meta name="theme-color" content="#0f766e">
+  <meta name="color-scheme" content="light dark">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="stylesheet" href="styles.css">
@@ -87,6 +88,7 @@
 
       <div class="quick-actions">
         <button class="btn primary big" data-action="open-quick">+ Quick Log</button>
+        <button class="btn secondary" id="repeatBtn" data-action="repeat-last" hidden></button>
         <button class="btn secondary" data-action="go-log">Detailed Log</button>
       </div>
 
@@ -189,6 +191,10 @@
         <div class="chart-box"><canvas id="trendChart"></canvas></div>
       </div>
       <div class="card">
+        <h2>When you dose (30 days)</h2>
+        <div class="chart-box"><canvas id="hourChart"></canvas></div>
+      </div>
+      <div class="card">
         <h2>By Product Type</h2>
         <div class="chart-box"><canvas id="typeChart"></canvas></div>
       </div>
@@ -225,6 +231,10 @@
           </span>
           <span class="hint">About 2 hours on average; typically 1–4 depending on the person.</span>
         </label>
+        <label class="check">
+          <input type="checkbox" id="alerts"> Alert me when I drop below my range floor, and shortly before my last-dose time for sleep
+        </label>
+        <p class="hint">Alerts only fire while NicoTrack is open or recently used on this device; a web app cannot wake itself up.</p>
         <h2>Target range</h2>
         <label>Blood level you want to stay within (ng/mL)
           <span class="inline-row">
@@ -255,9 +265,27 @@
         <button class="btn primary" data-action="save-settings">Save Settings</button>
       </div>
       <div class="card">
+        <h2>Calibrate with a lab test</h2>
+        <p class="small">If you have a blood (serum or plasma) cotinine result, enter it to scale the estimates to your body. It works best when the 3–4 days before the test are fully logged. Urine and saliva results use different scales and should not be entered.</p>
+        <label>When the sample was taken
+          <input type="datetime-local" id="calTime">
+        </label>
+        <label>Measured cotinine (ng/mL)
+          <input type="number" id="calValue" min="0" step="1">
+        </label>
+        <div class="quick-actions">
+          <button class="btn secondary" data-action="calibrate">Calibrate</button>
+          <button class="btn secondary" id="calClear" data-action="clear-calibration" hidden>Remove calibration</button>
+        </div>
+        <p class="small" id="calStatus"></p>
+      </div>
+      <div class="card">
         <h2>My products</h2>
         <p class="small">Save the products you actually use for one-tap logging with the right strength.</p>
         <div id="presetList" class="log-list"></div>
+        <label class="catalog">Add a common product
+          <select id="catalogSelect"><option value="">Choose…</option></select>
+        </label>
         <form id="presetForm" class="preset-form">
           <label>Name
             <input type="text" id="presetName" maxlength="40" placeholder="e.g. Zyn Cool Mint 6" required>
@@ -290,9 +318,13 @@
         <div class="quick-actions">
           <button class="btn secondary" data-action="export">Download all data (CSV)</button>
           <button class="btn secondary" data-action="import">Import CSV</button>
+          <button class="btn secondary" data-action="export-backup">Full backup (JSON)</button>
+          <button class="btn secondary" data-action="import-backup">Restore backup</button>
           <button class="btn danger" data-action="clear">Clear all data</button>
         </div>
         <input type="file" id="importFile" accept=".csv,text/csv" hidden>
+        <input type="file" id="backupFile" accept=".json,application/json" hidden>
+        <p class="small">CSV holds your entries only. The full backup also holds settings, saved products and calibration.</p>
         <p class="small privacy">All data is stored only in your browser’s localStorage. Nothing is sent to any server.</p>
       </div>
       <div class="card">

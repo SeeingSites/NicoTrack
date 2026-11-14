@@ -17,6 +17,7 @@ struct ContentView: View {
                             Text("ng/mL in blood (est.)")
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
+                            RangeStatusView(store: store, date: context.date)
                         }
                     }
 
@@ -116,10 +117,48 @@ struct ContentView: View {
     }
 }
 
+/// Target range status and when the level will next drop out of range or clear.
+struct RangeStatusView: View {
+    @ObservedObject var store: Store
+    let date: Date
+
+    var body: some View {
+        let level = store.bloodLevel(at: date)
+        VStack(spacing: 2) {
+            if store.zoneMin != nil || store.zoneMax != nil {
+                if let ceiling = store.zoneMax, level > ceiling {
+                    Text("Above ceiling — hold off")
+                        .font(.caption2.bold())
+                        .foregroundStyle(.red)
+                } else if let floor = store.zoneMin, level < floor {
+                    Text("Below target range")
+                        .font(.caption2.bold())
+                        .foregroundStyle(.orange)
+                } else {
+                    Text("In target range")
+                        .font(.caption2.bold())
+                        .foregroundStyle(.teal)
+                }
+            }
+            if let floor = store.zoneMin, level >= floor, let drop = store.dropsBelow(floor, from: date) {
+                Text("Below \(floor, specifier: "%.0f") at \(drop, style: .time)")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            } else if level >= 1, let clear = store.dropsBelow(1, from: date) {
+                Text("Below 1 at \(clear, style: .time)")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
 struct SettingsView: View {
     @ObservedObject var store: Store
     @State private var goalText = ""
     @State private var weightText = ""
+    @State private var zoneMinText = ""
+    @State private var zoneMaxText = ""
 
     var body: some View {
         Form {
@@ -129,10 +168,16 @@ struct SettingsView: View {
             Section("Body Weight (kg)") {
                 TextField("70", text: $weightText)
             }
+            Section("Target Range (ng/mL)") {
+                TextField("Floor", text: $zoneMinText)
+                TextField("Ceiling", text: $zoneMaxText)
+            }
             Section {
                 Button("Save") {
                     store.dailyGoal = number(from: goalText, allowZero: true)
                     store.weightKg = number(from: weightText, allowZero: false)
+                    store.zoneMin = number(from: zoneMinText, allowZero: false)
+                    store.zoneMax = number(from: zoneMaxText, allowZero: false)
                 }
             }
             Section {
@@ -145,6 +190,8 @@ struct SettingsView: View {
         .onAppear {
             if let g = store.dailyGoal { goalText = String(format: "%.0f", g) }
             if let w = store.weightKg { weightText = String(format: "%.0f", w) }
+            if let lo = store.zoneMin { zoneMinText = String(format: "%.0f", lo) }
+            if let hi = store.zoneMax { zoneMaxText = String(format: "%.0f", hi) }
         }
     }
 
