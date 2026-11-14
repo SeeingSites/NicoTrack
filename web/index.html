@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>NicoTrack — Nicotine Usage Tracker</title>
+  <meta name="description" content="Private, local-only nicotine usage tracker. Log mixed products, view stats, track goals. Data stays on your device.">
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#0f766e">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌿</text></svg>">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="app">
+    <header>
+      <h1>🌿 NicoTrack</h1>
+      <p class="tagline">Private nicotine tracker · Data stays on this device</p>
+    </header>
+
+    <nav class="tabs">
+      <button class="tab active" data-tab="dashboard">Today</button>
+      <button class="tab" data-tab="log">Log</button>
+      <button class="tab" data-tab="history">History</button>
+      <button class="tab" data-tab="stats">Stats</button>
+      <button class="tab" data-tab="settings">Settings</button>
+    </nav>
+
+    <!-- Dashboard -->
+    <section id="dashboard" class="panel active">
+      <div class="card summary">
+        <div class="stat-grid">
+          <div class="stat">
+            <span class="stat-label">Today's estimated intake</span>
+            <span class="stat-value" id="todayMg">0 mg</span>
+          </div>
+          <div class="stat">
+            <span class="stat-label">Entries today</span>
+            <span class="stat-value" id="todayCount">0</span>
+          </div>
+          <div class="stat">
+            <span class="stat-label">Current streak</span>
+            <span class="stat-value" id="streak">0 days</span>
+          </div>
+          <div class="stat">
+            <span class="stat-label">Daily goal</span>
+            <span class="stat-value" id="goalDisplay">Not set</span>
+          </div>
+        </div>
+        <div id="goalProgress" class="progress-wrap" style="display:none;">
+          <div class="progress-bar"><div id="goalBar" class="progress-fill"></div></div>
+          <p id="goalText" class="small"></p>
+        </div>
+      </div>
+
+      <div class="quick-actions">
+        <button class="btn primary big" onclick="openQuickLog()">+ Quick Log</button>
+        <button class="btn secondary" onclick="switchTab('log')">Detailed Log</button>
+      </div>
+
+      <div class="card">
+        <h3>Today's logs</h3>
+        <div id="todayList" class="log-list"></div>
+      </div>
+    </section>
+
+    <!-- Log -->
+    <section id="log" class="panel">
+      <div class="card">
+        <h2>New Entry</h2>
+        <form id="logForm">
+          <label>Product type
+            <select id="productType" required>
+              <option value="cigarette">Cigarette</option>
+              <option value="vape">Vape / E-cig</option>
+              <option value="pouch">Nicotine Pouch</option>
+              <option value="gum">Gum / Lozenge</option>
+              <option value="patch">Patch</option>
+              <option value="other">Other</option>
+            </select>
+          </label>
+          <label>Quantity
+            <input type="number" id="quantity" min="0.1" step="0.1" value="1" required>
+            <span class="hint" id="quantityHint">sticks</span>
+          </label>
+          <label>Strength (optional, mg labeled)
+            <input type="number" id="strength" min="0" step="0.1" placeholder="e.g. 6 for pouch">
+          </label>
+          <label>Estimated absorbed nicotine (mg)
+            <input type="number" id="estimatedMg" min="0" step="0.1" placeholder="auto or custom">
+            <span class="hint">Rough estimate only — varies widely by person & product</span>
+          </label>
+          <label>Craving intensity (1–10)
+            <input type="range" id="craving" min="1" max="10" value="5">
+            <span id="cravingVal">5</span>
+          </label>
+          <label>Mood
+            <select id="mood">
+              <option value="">—</option>
+              <option value="calm">Calm</option>
+              <option value="stressed">Stressed</option>
+              <option value="anxious">Anxious</option>
+              <option value="focused">Focused</option>
+              <option value="tired">Tired</option>
+              <option value="good">Good</option>
+              <option value="neutral">Neutral</option>
+            </select>
+          </label>
+          <label>Notes
+            <textarea id="notes" rows="2" placeholder="Trigger, context, how you felt…"></textarea>
+          </label>
+          <label>Time
+            <input type="datetime-local" id="logTime">
+          </label>
+          <button type="submit" class="btn primary">Save Entry</button>
+        </form>
+      </div>
+    </section>
+
+    <!-- History -->
+    <section id="history" class="panel">
+      <div class="card">
+        <h2>History</h2>
+        <div class="filters">
+          <select id="filterDays">
+            <option value="7">Last 7 days</option>
+            <option value="30">Last 30 days</option>
+            <option value="all">All time</option>
+          </select>
+          <button class="btn small" onclick="exportCSV()">Export CSV</button>
+        </div>
+        <div id="historyList" class="log-list"></div>
+      </div>
+    </section>
+
+    <!-- Stats -->
+    <section id="stats" class="panel">
+      <div class="card">
+        <h2>Usage Trends</h2>
+        <canvas id="trendChart" height="200"></canvas>
+      </div>
+      <div class="card">
+        <h2>By Product Type</h2>
+        <canvas id="typeChart" height="200"></canvas>
+      </div>
+      <div class="card">
+        <h3>Insights</h3>
+        <ul id="insights" class="insights"></ul>
+      </div>
+    </section>
+
+    <!-- Settings -->
+    <section id="settings" class="panel">
+      <div class="card">
+        <h2>Settings</h2>
+        <label>Daily goal (estimated mg absorbed, optional)
+          <input type="number" id="dailyGoal" min="0" step="0.5" placeholder="Leave empty for none">
+        </label>
+        <p class="hint">Used for progress bar and streak of days under goal. Set 0 for nicotine-free goal.</p>
+        <label>
+          <input type="checkbox" id="trackStreak"> Track consecutive days under goal
+        </label>
+        <button class="btn secondary" onclick="saveSettings()">Save Settings</button>
+        <hr>
+        <h3>Data</h3>
+        <button class="btn secondary" onclick="exportCSV()">Download all data (CSV)</button>
+        <button class="btn danger" onclick="clearData()">Clear all data</button>
+        <p class="small privacy">All data is stored only in your browser’s localStorage. Nothing is sent to any server.</p>
+      </div>
+      <div class="card">
+        <h3>About estimates</h3>
+        <p class="small">Absorbed nicotine figures are rough averages from public research (e.g. ~1–1.5 mg per cigarette, variable for pouches/vapes). They are not medical measurements of blood levels. Individual absorption differs greatly. This app is for personal tracking only, not medical advice.</p>
+      </div>
+    </section>
+  </div>
+
+  <!-- Quick log modal -->
+  <div id="quickModal" class="modal">
+    <div class="modal-content">
+      <h3>Quick Log</h3>
+      <div class="quick-products" id="quickProducts"></div>
+      <label>Quantity <input type="number" id="quickQty" value="1" min="0.1" step="0.1"></label>
+      <label>Craving <input type="range" id="quickCraving" min="1" max="10" value="5"></label>
+      <div class="modal-actions">
+        <button class="btn primary" onclick="saveQuickLog()">Save</button>
+        <button class="btn secondary" onclick="closeQuickLog()">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
