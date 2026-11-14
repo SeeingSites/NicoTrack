@@ -1,0 +1,9 @@
+{
+  "name": "nicotrack",
+  "private": true,
+  "description": "Private local nicotine tracker with estimated blood levels",
+  "scripts": {
+    "test": "node --test",
+    "start": "python3 -m http.server 8000 --directory web"
+  }
+}

@@ -157,6 +157,42 @@ input[type=range] { width: 100%; }
 
 .privacy { margin-top: 1rem; }
 
+[hidden] { display: none !important; }
+
+.blood-now { display: flex; align-items: baseline; gap: 0.5rem; flex-wrap: wrap; }
+.blood-value { font-size: 2.75rem; font-weight: 700; color: var(--accent); line-height: 1.1; }
+.blood-unit { color: var(--muted); font-weight: 600; }
+.blood-trend { font-size: 0.85rem; color: var(--muted); margin-left: auto; }
+.blood-stats { margin: 0.75rem 0; }
+.stat-value.small-value { font-size: 1.05rem; }
+.chart-box { position: relative; height: 220px; }
+
+.inline-row { display: flex; gap: 0.5rem; }
+.inline-row select { width: auto; }
+label.check { display: flex; gap: 0.5rem; align-items: flex-start; font-weight: normal; }
+label.check input { width: auto; margin-top: 0.3rem; }
+.form-actions { display: flex; gap: 0.5rem; }
+.log-item .actions { display: flex; flex-direction: column; gap: 0.25rem; flex-shrink: 0; }
+.log-item .actions button.edit { color: var(--accent); }
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 1.5rem;
+  transform: translateX(-50%) translateY(1rem);
+  background: var(--text);
+  color: white;
+  padding: 0.6rem 1rem;
+  border-radius: 999px;
+  font-size: 0.9rem;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .2s, transform .2s;
+  z-index: 200;
+  max-width: 90vw;
+}
+.toast.show { opacity: 1; transform: translateX(-50%); }
+
 @media (max-width: 480px) {
   .stat-grid { grid-template-columns: 1fr 1fr; }
   .tabs { font-size: 0.85rem; }

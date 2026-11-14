@@ -1,33 +1,65 @@
 # NicoTrack
 
-A simple, private, browser-based nicotine usage tracker with an optional Apple Watch companion.
+A simple, private, browser-based nicotine tracker that estimates how much nicotine is in your blood, with an optional Apple Watch companion.
 
 ## Features
+- Estimated blood nicotine level (ng/mL) right now, with a curve of the last 12 hours and a 6-hour projection
+- Peak level today, and when the level is expected to fall below 1 ng/mL
+- Estimated cotinine, the longer-lived marker that lab tests measure (optional)
 - Quick daily logging for cigarettes, vapes, pouches, gum, patches, and other products
-- Rough estimated absorbed nicotine (mg) based on public research averages
-- Craving intensity, mood, and notes
+- Rough estimated absorbed nicotine (mg) per entry, using labelled strength where it helps
+- Craving intensity, mood, and notes; entries can be edited or deleted
 - Today dashboard with totals and optional daily goal progress
-- History with filters and CSV export
+- History with filters, CSV export and CSV import
 - Charts: 30-day trend and product type breakdown
-- Streak tracking (days under optional goal)
+- Streak tracking (days at or under an optional goal)
 - All data stored locally in your browser (localStorage) — nothing leaves your device
-- Mobile-friendly and installable as a Progressive Web App (Add to Home Screen on iPhone/Android)
-- Minimal watchOS starter app for quick logging on Apple Watch
+- Mobile-friendly, works offline, and installable as a Progressive Web App
+- Minimal watchOS starter app for quick logging and a blood-level readout on Apple Watch
 
 ## Web / PWA (primary app)
-Open `web/index.html` in any modern browser, or serve the `web/` folder.
+Serve the `web/` folder with any static web server, for example:
+
+```
+cd web
+python3 -m http.server 8000
+```
+
+then open http://localhost:8000. Opening `web/index.html` directly also works, but offline support and installation need it to be served over http(s).
 
 On mobile: use “Add to Home Screen” for an app-like experience.
 
-## Apple Watch
-See `watchos/` for the SwiftUI starter. Open in Xcode, select the Watch App target, and run on simulator or device.
+## How the blood estimate works
+Each entry is converted to an estimated absorbed dose in mg, then run through a standard one-compartment pharmacokinetic model (`web/core.js`):
+
+- **Absorption** depends on the product: cigarettes and vapes peak within about 10–15 minutes, pouches and gum within about 40 minutes, and patches release steadily over their wear time (24 or 16 hours).
+- **Distribution** uses 2.6 L per kg of body weight. Set your weight in Settings; 70 kg is assumed otherwise.
+- **Elimination** uses a 2-hour half-life by default, adjustable in Settings.
+- **Cotinine** assumes about 72% of nicotine is converted, with a 16-hour half-life.
+
+The contributions of all doses are added together.
 
 ## Important
-Estimated milligrams are approximate only and do not measure actual blood nicotine levels. Individual absorption varies widely. This tool is for personal awareness and tracking, not medical advice.
+All figures are estimates from population averages. They are not measurements of your blood. Real levels differ several-fold between people and with how a product is used (puff depth, how long a pouch is kept in, and so on). This tool is for personal awareness and tracking, not medical advice.
 
 ## Privacy
-No accounts, no servers, no tracking. Your data stays on the device where you use the app. Use the CSV export to back up.
+No accounts, no servers, no tracking. Your data stays on the device where you use the app. Use the CSV export to back up, and CSV import to restore or move to another device.
+
+## Development
+The model and data helpers have unit tests. With Node 20 or later:
+
+```
+npm test
+```
+
+There is no build step. Chart.js is vendored in `web/vendor/` so the app works offline.
+
+## Apple Watch
+See `watchos/` for the SwiftUI starter and how to open it in Xcode.
 
 ## Project structure
 - `web/` — full browser app (HTML/CSS/JS + PWA)
+  - `core.js` — blood-level model, estimates, streaks, CSV
+  - `app.js` — user interface
+- `tests/` — unit tests for `core.js`
 - `watchos/` — watchOS Swift starter

@@ -1,401 +1,615 @@
-// NicoTrack — client-side nicotine tracker
-// All data in localStorage. Estimates are rough averages only.
+// NicoTrack — client-side nicotine tracker.
+// All data in localStorage. Model and data helpers live in core.js (NicoCore).
 
-const STORAGE_KEY = 'nicotrack_logs_v1';
-const SETTINGS_KEY = 'nicotrack_settings_v1';
+(function () {
+  'use strict';
 
-const PRODUCT_DEFAULTS = {
-  cigarette: { unit: 'sticks', estPerUnit: 1.2 },
-  vape: { unit: 'sessions / puffs', estPerUnit: 1.0 },
-  pouch: { unit: 'pouches', estPerUnit: 2.0 },
-  gum: { unit: 'pieces', estPerUnit: 1.2 },
-  patch: { unit: 'patches', estPerUnit: 10 },
-  other: { unit: 'units', estPerUnit: 1.0 }
-};
+  const C = window.NicoCore;
+  const STORAGE_KEY = 'nicotrack_logs_v1';
+  const SETTINGS_KEY = 'nicotrack_settings_v1';
+  const DEFAULT_SETTINGS = {
+    dailyGoal: null, trackStreak: true,
+    weightKg: null, weightUnit: 'kg', halfLifeH: null, showCotinine: true
+  };
+  const LB_PER_KG = 2.20462;
+  const CHART_PAST_H = 12;
+  const CHART_FUTURE_H = 6;
 
-let logs = [];
-let settings = { dailyGoal: null, trackStreak: true };
-let charts = {};
+  let logs = [];
+  let settings = { ...DEFAULT_SETTINGS };
+  let charts = {};
+  let editingId = null;
+  let quickType = 'cigarette';
+  let toastTimer = null;
 
-// Init
-document.addEventListener('DOMContentLoaded', () => {
-  loadData();
-  setupTabs();
-  setupForm();
-  setupQuickLog();
-  setDefaultTime();
-  renderAll();
-  // PWA
-  if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('sw.js').catch(() => {});
-  }
-});
+  const $ = id => document.getElementById(id);
 
-function loadData() {
-  try {
-    logs = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
-    settings = { ...settings, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') };
-  } catch (e) {
-    logs = [];
-  }
-  if (settings.dailyGoal !== null && settings.dailyGoal !== undefined) {
-    document.getElementById('dailyGoal').value = settings.dailyGoal;
-  }
-  document.getElementById('trackStreak').checked = settings.trackStreak !== false;
-}
-
-function saveLogs() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(logs));
-}
-function saveSettingsStorage() {
-  localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
-}
-
-function setupTabs() {
-  document.querySelectorAll('.tab').forEach(btn => {
-    btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+  document.addEventListener('DOMContentLoaded', () => {
+    loadData();
+    fillSettingsForm();
+    setupTabs();
+    setupForm();
+    setupQuickLog();
+    setupActions();
+    setDefaultTime();
+    renderAll();
+    // Levels change with time even when nothing is logged.
+    setInterval(() => { if (!document.hidden) renderDashboard(); }, 60000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) renderDashboard(); });
+    if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+      navigator.serviceWorker.register('sw.js').catch(() => {});
+    }
   });
-}
-function switchTab(name) {
-  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === name));
-  document.querySelectorAll('.panel').forEach(p => p.classList.toggle('active', p.id === name));
-  if (name === 'stats') renderCharts();
-  if (name === 'history') renderHistory();
-}
 
-function setDefaultTime() {
-  const now = new Date();
-  now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
-  document.getElementById('logTime').value = now.toISOString().slice(0, 16);
-}
+  // ---- Storage -----------------------------------------------------------
 
-function setupForm() {
-  const typeSel = document.getElementById('productType');
-  const qty = document.getElementById('quantity');
-  const strength = document.getElementById('strength');
-  const est = document.getElementById('estimatedMg');
-  const craving = document.getElementById('craving');
+  function loadData() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+      logs = Array.isArray(parsed) ? parsed.filter(l => l && isFinite(Date.parse(l.timestamp))) : [];
+    } catch (e) {
+      logs = [];
+    }
+    try {
+      const parsed = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
+      if (parsed && typeof parsed === 'object') settings = { ...DEFAULT_SETTINGS, ...parsed };
+    } catch (e) { /* keep defaults */ }
+  }
+
+  function saveLogs() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(logs));
+    } catch (e) {
+      toast('Could not save — browser storage is full or blocked');
+    }
+  }
+
+  function saveSettingsStorage() {
+    try {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    } catch (e) {
+      toast('Could not save settings');
+    }
+  }
+
+  function profile() {
+    return { weightKg: settings.weightKg, halfLifeH: settings.halfLifeH };
+  }
+
+  // ---- Small helpers -----------------------------------------------------
+
+  function toast(msg) {
+    const el = $('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 2500);
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, c => (
+      { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  function typeLabel(type) {
+    return (C.PRODUCTS[type] || C.PRODUCTS.other).label;
+  }
+
+  function fmtTime(ms) {
+    return new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  }
+
+  // Clock time, with the weekday when it is not today.
+  function fmtWhen(ms) {
+    const sameDay = C.dayKey(ms) === C.dayKey(Date.now());
+    if (sameDay) return fmtTime(ms);
+    return new Date(ms).toLocaleDateString([], { weekday: 'short' }) + ' ' + fmtTime(ms);
+  }
+
+  function toLocalInputValue(date) {
+    const d = new Date(date);
+    d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+    return d.toISOString().slice(0, 16);
+  }
+
+  function setDefaultTime() {
+    $('logTime').value = toLocalInputValue(new Date());
+  }
+
+  // ---- Tabs --------------------------------------------------------------
+
+  function setupTabs() {
+    document.querySelectorAll('.tab').forEach(btn => {
+      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    });
+  }
+
+  function switchTab(name) {
+    document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === name));
+    document.querySelectorAll('.panel').forEach(p => p.classList.toggle('active', p.id === name));
+    if (name === 'dashboard') renderDashboard();
+    if (name === 'stats') renderCharts();
+    if (name === 'history') renderHistory();
+  }
+
+  // ---- Detailed log form -------------------------------------------------
+
+  function updateTypeFields() {
+    const type = $('productType').value;
+    const product = C.PRODUCTS[type];
+    $('quantityHint').textContent = product.unit;
+    $('strengthHint').textContent = product.strengthHint;
+    $('durationWrap').hidden = type !== 'patch';
+  }
 
   function updateEstimate() {
-    const type = typeSel.value;
-    const q = parseFloat(qty.value) || 1;
-    const s = parseFloat(strength.value);
-    let mg = PRODUCT_DEFAULTS[type].estPerUnit * q;
-    if (type === 'pouch' && s > 0) {
-      // rough: ~30-50% of labeled for typical use, but use ~0.5 * strength as ballpark
-      mg = s * 0.45 * q;
-    }
-    if (type === 'gum' && s > 0) mg = Math.min(s * 0.6, s) * q;
-    est.value = Math.round(mg * 10) / 10;
+    const q = parseFloat($('quantity').value) || 1;
+    const s = parseFloat($('strength').value);
+    $('estimatedMg').value = C.estimateAbsorbedMg($('productType').value, q, s);
   }
 
-  typeSel.addEventListener('change', () => {
-    document.getElementById('quantityHint').textContent = PRODUCT_DEFAULTS[typeSel.value].unit;
-    updateEstimate();
-  });
-  qty.addEventListener('input', updateEstimate);
-  strength.addEventListener('input', updateEstimate);
-  craving.addEventListener('input', () => {
-    document.getElementById('cravingVal').textContent = craving.value;
-  });
-
-  document.getElementById('logForm').addEventListener('submit', e => {
-    e.preventDefault();
-    const entry = {
-      id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-      type: typeSel.value,
-      quantity: parseFloat(qty.value),
-      strength: parseFloat(strength.value) || null,
-      estimatedMg: parseFloat(est.value) || 0,
-      craving: parseInt(craving.value),
-      mood: document.getElementById('mood').value,
-      notes: document.getElementById('notes').value.trim(),
-      timestamp: new Date(document.getElementById('logTime').value).toISOString()
-    };
-    logs.push(entry);
-    saveLogs();
-    document.getElementById('logForm').reset();
+  function resetForm() {
+    editingId = null;
+    $('logForm').reset();
+    $('logTitle').textContent = 'New Entry';
+    $('logSubmit').textContent = 'Save Entry';
+    $('logCancel').hidden = true;
+    $('cravingVal').textContent = $('craving').value;
     setDefaultTime();
-    craving.value = 5;
-    document.getElementById('cravingVal').textContent = '5';
+    updateTypeFields();
     updateEstimate();
+  }
+
+  function setupForm() {
+    $('productType').addEventListener('change', () => { updateTypeFields(); updateEstimate(); });
+    $('quantity').addEventListener('input', updateEstimate);
+    $('strength').addEventListener('input', updateEstimate);
+    $('craving').addEventListener('input', () => {
+      $('cravingVal').textContent = $('craving').value;
+    });
+
+    $('logForm').addEventListener('submit', e => {
+      e.preventDefault();
+      const type = $('productType').value;
+      const quantity = parseFloat($('quantity').value) || 1;
+      const strength = parseFloat($('strength').value) || null;
+      const est = parseFloat($('estimatedMg').value);
+      const when = new Date($('logTime').value);
+      const entry = {
+        id: editingId || C.newId(),
+        type,
+        quantity,
+        strength,
+        estimatedMg: isFinite(est) && est >= 0 ? est : C.estimateAbsorbedMg(type, quantity, strength),
+        durationH: type === 'patch' ? parseFloat($('durationH').value) : null,
+        craving: parseInt($('craving').value, 10),
+        mood: $('mood').value,
+        notes: $('notes').value.trim(),
+        timestamp: (isNaN(when.getTime()) ? new Date() : when).toISOString()
+      };
+      const idx = editingId ? logs.findIndex(l => l.id === editingId) : -1;
+      // The time field has minute precision; keep the original time if it was not changed.
+      if (idx >= 0 && $('logTime').value === toLocalInputValue(logs[idx].timestamp)) {
+        entry.timestamp = logs[idx].timestamp;
+      }
+      if (idx >= 0) logs[idx] = entry;
+      else logs.push(entry);
+      saveLogs();
+      const wasEdit = idx >= 0;
+      resetForm();
+      renderAll();
+      switchTab('dashboard');
+      toast(wasEdit ? 'Entry updated' : 'Entry saved');
+    });
+
+    updateTypeFields();
+    updateEstimate();
+  }
+
+  function editLog(id) {
+    const l = logs.find(x => x.id === id);
+    if (!l) return;
+    editingId = id;
+    $('productType').value = C.PRODUCTS[l.type] ? l.type : 'other';
+    updateTypeFields();
+    $('quantity').value = l.quantity;
+    $('strength').value = l.strength || '';
+    $('durationH').value = l.durationH === 16 ? '16' : '24';
+    $('estimatedMg').value = l.estimatedMg;
+    $('craving').value = l.craving || 5;
+    $('cravingVal').textContent = $('craving').value;
+    $('mood').value = l.mood || '';
+    $('notes').value = l.notes || '';
+    $('logTime').value = toLocalInputValue(l.timestamp);
+    $('logTitle').textContent = 'Edit Entry';
+    $('logSubmit').textContent = 'Update Entry';
+    $('logCancel').hidden = false;
+    switchTab('log');
+  }
+
+  function deleteLog(id) {
+    if (!confirm('Delete this entry?')) return;
+    logs = logs.filter(l => l.id !== id);
+    if (editingId === id) resetForm();
+    saveLogs();
     renderAll();
-    switchTab('dashboard');
-    alert('Entry saved');
-  });
+  }
 
-  updateEstimate();
-}
+  // ---- Quick log ---------------------------------------------------------
 
-// Quick log
-let quickType = 'cigarette';
-function setupQuickLog() {
-  const container = document.getElementById('quickProducts');
-  Object.keys(PRODUCT_DEFAULTS).forEach(type => {
-    const btn = document.createElement('button');
-    btn.textContent = type.charAt(0).toUpperCase() + type.slice(1);
-    btn.dataset.type = type;
-    btn.onclick = () => {
-      quickType = type;
-      container.querySelectorAll('button').forEach(b => b.classList.remove('selected'));
-      btn.classList.add('selected');
+  function setupQuickLog() {
+    const container = $('quickProducts');
+    Object.keys(C.PRODUCTS).forEach(type => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = typeLabel(type);
+      btn.classList.toggle('selected', type === quickType);
+      btn.addEventListener('click', () => {
+        quickType = type;
+        container.querySelectorAll('button').forEach(b => b.classList.toggle('selected', b === btn));
+      });
+      container.appendChild(btn);
+    });
+    $('quickModal').addEventListener('click', e => {
+      if (e.target === $('quickModal')) closeQuickLog();
+    });
+  }
+
+  function openQuickLog() { $('quickModal').classList.add('show'); }
+  function closeQuickLog() { $('quickModal').classList.remove('show'); }
+
+  function saveQuickLog() {
+    const qty = parseFloat($('quickQty').value) || 1;
+    logs.push({
+      id: C.newId(),
+      type: quickType,
+      quantity: qty,
+      strength: null,
+      estimatedMg: C.estimateAbsorbedMg(quickType, qty),
+      durationH: quickType === 'patch' ? C.DEFAULT_PATCH_HOURS : null,
+      craving: parseInt($('quickCraving').value, 10),
+      mood: '',
+      notes: '',
+      timestamp: new Date().toISOString()
+    });
+    saveLogs();
+    closeQuickLog();
+    $('quickQty').value = 1;
+    renderAll();
+    toast(typeLabel(quickType) + ' logged');
+  }
+
+  // ---- Actions (event delegation; no inline handlers) ----------------------
+
+  function setupActions() {
+    const actions = {
+      'open-quick': openQuickLog,
+      'close-quick': closeQuickLog,
+      'save-quick': saveQuickLog,
+      'go-log': () => switchTab('log'),
+      'cancel-edit': () => { resetForm(); switchTab('history'); },
+      'export': exportCSV,
+      'import': () => $('importFile').click(),
+      'clear': clearData,
+      'save-settings': saveSettings,
+      'edit-log': el => editLog(el.dataset.id),
+      'delete-log': el => deleteLog(el.dataset.id)
     };
-    if (type === 'cigarette') btn.classList.add('selected');
-    container.appendChild(btn);
-  });
-}
-function openQuickLog() { document.getElementById('quickModal').classList.add('show'); }
-function closeQuickLog() { document.getElementById('quickModal').classList.remove('show'); }
-function saveQuickLog() {
-  const qty = parseFloat(document.getElementById('quickQty').value) || 1;
-  const craving = parseInt(document.getElementById('quickCraving').value);
-  const est = PRODUCT_DEFAULTS[quickType].estPerUnit * qty;
-  const entry = {
-    id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-    type: quickType,
-    quantity: qty,
-    strength: null,
-    estimatedMg: Math.round(est * 10) / 10,
-    craving,
-    mood: '',
-    notes: '',
-    timestamp: new Date().toISOString()
-  };
-  logs.push(entry);
-  saveLogs();
-  closeQuickLog();
-  document.getElementById('quickQty').value = 1;
-  renderAll();
-}
-
-// Rendering
-function renderAll() {
-  renderDashboard();
-  renderHistory();
-  if (document.getElementById('stats').classList.contains('active')) renderCharts();
-}
-
-function getTodayLogs() {
-  const today = new Date().toDateString();
-  return logs.filter(l => new Date(l.timestamp).toDateString() === today);
-}
-
-function renderDashboard() {
-  const todayLogs = getTodayLogs();
-  const totalMg = todayLogs.reduce((s, l) => s + (l.estimatedMg || 0), 0);
-  document.getElementById('todayMg').textContent = totalMg.toFixed(1) + ' mg';
-  document.getElementById('todayCount').textContent = todayLogs.length;
-
-  // Streak
-  const streak = calculateStreak();
-  document.getElementById('streak').textContent = streak + ' day' + (streak !== 1 ? 's' : '');
-
-  // Goal
-  const goalEl = document.getElementById('goalDisplay');
-  const progressWrap = document.getElementById('goalProgress');
-  if (settings.dailyGoal != null && settings.dailyGoal !== '') {
-    const goal = parseFloat(settings.dailyGoal);
-    goalEl.textContent = goal + ' mg';
-    progressWrap.style.display = 'block';
-    const pct = Math.min(100, (totalMg / Math.max(goal, 0.1)) * 100);
-    document.getElementById('goalBar').style.width = pct + '%';
-    document.getElementById('goalText').textContent = `${totalMg.toFixed(1)} / ${goal} mg (${pct.toFixed(0)}%)`;
-    document.getElementById('goalBar').style.background = pct > 100 ? '#dc2626' : '#0f766e';
-  } else {
-    goalEl.textContent = 'Not set';
-    progressWrap.style.display = 'none';
+    document.addEventListener('click', e => {
+      const el = e.target.closest('[data-action]');
+      if (el && actions[el.dataset.action]) actions[el.dataset.action](el);
+    });
+    $('filterDays').addEventListener('change', renderHistory);
+    $('importFile').addEventListener('change', importCSV);
   }
 
-  // Today list
-  const list = document.getElementById('todayList');
-  if (todayLogs.length === 0) {
-    list.innerHTML = '<p class="small">No entries yet today. Tap Quick Log to start.</p>';
-  } else {
-    list.innerHTML = todayLogs.slice().reverse().map(renderLogItem).join('');
-  }
-}
+  // ---- Rendering ---------------------------------------------------------
 
-function renderLogItem(log) {
-  const time = new Date(log.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  const typeLabel = log.type.charAt(0).toUpperCase() + log.type.slice(1);
-  return `<div class="log-item">
-    <div>
-      <strong>${typeLabel}</strong> × ${log.quantity} · ~${log.estimatedMg} mg
-      <div class="meta">${time}${log.craving ? ' · craving ' + log.craving + '/10' : ''}${log.mood ? ' · ' + log.mood : ''}${log.notes ? '<br>' + escapeHtml(log.notes) : ''}</div>
-    </div>
-    <div class="actions"><button onclick="deleteLog('${log.id}')">Delete</button></div>
-  </div>`;
-}
-
-function escapeHtml(s) {
-  return s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-}
-
-function renderHistory() {
-  const days = parseInt(document.getElementById('filterDays').value);
-  const cutoff = days === 9999 || isNaN(days) ? 0 : Date.now() - days * 86400000;
-  const filtered = logs.filter(l => new Date(l.timestamp).getTime() >= cutoff)
-    .sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
-  const list = document.getElementById('historyList');
-  list.innerHTML = filtered.length
-    ? filtered.map(renderLogItem).join('')
-    : '<p class="small">No entries in this period.</p>';
-}
-
-document.getElementById('filterDays').addEventListener('change', renderHistory);
-
-function calculateStreak() {
-  if (!settings.trackStreak || settings.dailyGoal == null) return 0;
-  const goal = parseFloat(settings.dailyGoal);
-  const byDay = {};
-  logs.forEach(l => {
-    const d = new Date(l.timestamp).toDateString();
-    byDay[d] = (byDay[d] || 0) + (l.estimatedMg || 0);
-  });
-  let streak = 0;
-  let date = new Date();
-  // check today
-  const todayStr = date.toDateString();
-  if ((byDay[todayStr] || 0) > goal) return 0;
-  // go backwards
-  while (true) {
-    const ds = date.toDateString();
-    if ((byDay[ds] || 0) <= goal) {
-      streak++;
-      date.setDate(date.getDate() - 1);
-    } else break;
-    if (streak > 365) break;
-  }
-  return streak;
-}
-
-function renderCharts() {
-  const last30 = logs.filter(l => Date.now() - new Date(l.timestamp).getTime() < 30 * 86400000);
-  const byDate = {};
-  last30.forEach(l => {
-    const d = new Date(l.timestamp).toISOString().slice(0, 10);
-    byDate[d] = (byDate[d] || 0) + (l.estimatedMg || 0);
-  });
-  const labels = [];
-  const data = [];
-  for (let i = 29; i >= 0; i--) {
-    const d = new Date();
-    d.setDate(d.getDate() - i);
-    const key = d.toISOString().slice(0, 10);
-    labels.push(key.slice(5));
-    data.push(byDate[key] || 0);
+  function renderAll() {
+    renderDashboard();
+    renderHistory();
+    if ($('stats').classList.contains('active')) renderCharts();
   }
 
-  if (charts.trend) charts.trend.destroy();
-  charts.trend = new Chart(document.getElementById('trendChart'), {
-    type: 'bar',
-    data: {
-      labels,
-      datasets: [{
-        label: 'Est. mg absorbed',
-        data,
-        backgroundColor: '#0f766e',
-        borderRadius: 4
-      }]
-    },
-    options: {
-      responsive: true,
-      plugins: { legend: { display: false } },
-      scales: { y: { beginAtZero: true } }
+  function getTodayLogs() {
+    const today = C.dayKey(Date.now());
+    return logs.filter(l => C.dayKey(l.timestamp) === today)
+      .sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
+  }
+
+  function renderDashboard() {
+    renderBlood();
+
+    const todayLogs = getTodayLogs();
+    const totalMg = todayLogs.reduce((s, l) => s + (Number(l.estimatedMg) || 0), 0);
+    $('todayMg').textContent = totalMg.toFixed(1) + ' mg';
+    $('todayCount').textContent = todayLogs.length;
+
+    const goal = settings.dailyGoal;
+    const hasGoal = goal !== null && goal !== undefined && isFinite(goal);
+    const streak = settings.trackStreak && hasGoal ? C.calculateStreak(logs, goal, new Date()) : 0;
+    $('streak').textContent = streak + ' day' + (streak !== 1 ? 's' : '');
+
+    if (hasGoal) {
+      $('goalDisplay').textContent = goal + ' mg';
+      $('goalProgress').hidden = false;
+      const over = totalMg > goal;
+      const pct = goal > 0 ? (totalMg / goal) * 100 : (totalMg > 0 ? 100 : 0);
+      $('goalBar').style.width = Math.min(100, pct) + '%';
+      $('goalBar').style.background = over ? '#dc2626' : '#0f766e';
+      $('goalText').textContent = goal > 0
+        ? `${totalMg.toFixed(1)} / ${goal} mg (${pct.toFixed(0)}%)${over ? ' — over goal' : ''}`
+        : (over ? `${totalMg.toFixed(1)} mg — over your nicotine-free goal` : 'Nicotine-free so far today');
+    } else {
+      $('goalDisplay').textContent = 'Not set';
+      $('goalProgress').hidden = true;
     }
-  });
 
-  // By type
-  const byType = {};
-  last30.forEach(l => {
-    byType[l.type] = (byType[l.type] || 0) + (l.estimatedMg || 0);
-  });
-  const typeLabels = Object.keys(byType);
-  const typeData = typeLabels.map(t => byType[t]);
+    $('todayList').innerHTML = todayLogs.length
+      ? todayLogs.map(l => renderLogItem(l, false)).join('')
+      : '<p class="small">No entries yet today. Tap Quick Log to start.</p>';
+  }
 
-  if (charts.type) charts.type.destroy();
-  charts.type = new Chart(document.getElementById('typeChart'), {
-    type: 'doughnut',
-    data: {
-      labels: typeLabels.map(t => t.charAt(0).toUpperCase() + t.slice(1)),
-      datasets: [{
-        data: typeData,
-        backgroundColor: ['#0f766e', '#14b8a6', '#5eead4', '#99f6e4', '#ccfbf1', '#f0fdfa']
-      }]
-    },
-    options: { responsive: true }
-  });
+  function renderBlood() {
+    const now = Date.now();
+    // Older doses no longer affect nicotine or (within 10 days) cotinine.
+    const doses = C.toDoses(logs.filter(l => Date.parse(l.timestamp) > now - 11 * 86400000));
+    const p = profile();
+    const s = C.summarize(doses, now, C.startOfDay(now).getTime(), p);
 
-  // Insights
-  const insights = document.getElementById('insights');
-  const total30 = data.reduce((a, b) => a + b, 0);
-  const avg = total30 / 30;
-  const topType = typeLabels.sort((a, b) => byType[b] - byType[a])[0];
-  insights.innerHTML = `
-    <li>Average ~${avg.toFixed(1)} mg/day over the last 30 days</li>
-    <li>Most used product type: ${topType ? topType.charAt(0).toUpperCase() + topType.slice(1) : '—'}</li>
-    <li>Total entries: ${logs.length}</li>
-    <li>Highest single day: ${Math.max(...data, 0).toFixed(1)} mg</li>
-  `;
-}
+    $('bloodNow').textContent = s.now.toFixed(1);
+    $('bloodTrend').textContent = s.now < 0.05 && s.trend === 'steady' ? ''
+      : { rising: '▲ rising', falling: '▼ falling', steady: 'steady' }[s.trend];
+    $('bloodPeak').textContent = s.peak.level >= 0.05
+      ? `${s.peak.level.toFixed(1)} at ${fmtTime(s.peak.t)}` : '—';
+    $('bloodClear').textContent = s.clearAt === null ? 'now'
+      : (s.clearAt > now + 71 * 3600000 ? '3+ days' : '~' + fmtWhen(s.clearAt));
 
-function deleteLog(id) {
-  if (!confirm('Delete this entry?')) return;
-  logs = logs.filter(l => l.id !== id);
-  saveLogs();
-  renderAll();
-}
+    $('cotStat').hidden = !settings.showCotinine;
+    if (settings.showCotinine) {
+      $('cotNow').textContent = Math.round(C.cotinineLevel(doses, now, p)) + ' ng/mL';
+    }
 
-function saveSettings() {
-  const g = document.getElementById('dailyGoal').value;
-  settings.dailyGoal = g === '' ? null : parseFloat(g);
-  settings.trackStreak = document.getElementById('trackStreak').checked;
-  saveSettingsStorage();
-  renderAll();
-  alert('Settings saved');
-}
+    $('bloodNote').textContent = (settings.weightKg
+      ? 'Estimate from your logged doses — not a measurement.'
+      : 'Estimate assumes 70 kg body weight. Set your weight in Settings for a closer figure.');
 
-function exportCSV() {
-  if (logs.length === 0) { alert('No data to export'); return; }
-  const headers = ['timestamp','type','quantity','strength_mg','estimated_mg','craving','mood','notes'];
-  const rows = logs.map(l => [
-    l.timestamp,
-    l.type,
-    l.quantity,
-    l.strength || '',
-    l.estimatedMg,
-    l.craving || '',
-    l.mood || '',
-    '"' + (l.notes || '').replace(/"/g, '""') + '"'
-  ].join(','));
-  const csv = [headers.join(','), ...rows].join('\n');
-  const blob = new Blob([csv], { type: 'text/csv' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = 'nicotrack-export.csv';
-  a.click();
-  URL.revokeObjectURL(url);
-}
+    renderBloodChart(doses, now, p);
+  }
 
-function clearData() {
-  if (!confirm('This will permanently delete all logs and settings on this device. Continue?')) return;
-  logs = [];
-  settings = { dailyGoal: null, trackStreak: true };
-  localStorage.removeItem(STORAGE_KEY);
-  localStorage.removeItem(SETTINGS_KEY);
-  document.getElementById('dailyGoal').value = '';
-  document.getElementById('trackStreak').checked = true;
-  renderAll();
-  alert('All data cleared');
-}
+  function renderBloodChart(doses, now, p) {
+    if (!window.Chart) return;
+    const H = 3600000;
+    const points = C.nicotineSeries(doses, now - CHART_PAST_H * H, now + CHART_FUTURE_H * H, 5, p)
+      .map(pt => ({ x: (pt.t - now) / H, y: Math.round(pt.level * 100) / 100 }));
+    const past = points.filter(pt => pt.x <= 0);
+    const future = points.filter(pt => pt.x >= 0);
 
-// Make functions global for onclick
-window.openQuickLog = openQuickLog;
-window.closeQuickLog = closeQuickLog;
-window.saveQuickLog = saveQuickLog;
-window.deleteLog = deleteLog;
-window.saveSettings = saveSettings;
-window.exportCSV = exportCSV;
-window.clearData = clearData;
-window.switchTab = switchTab;
+    if (charts.blood) {
+      charts.blood.data.datasets[0].data = past;
+      charts.blood.data.datasets[1].data = future;
+      charts.blood.$now = now;
+      charts.blood.update('none');
+      return;
+    }
+    charts.blood = new Chart($('bloodChart'), {
+      type: 'line',
+      data: {
+        datasets: [
+          { label: 'Estimated', data: past, borderColor: '#0f766e', backgroundColor: 'rgba(15,118,110,.15)',
+            fill: true, pointRadius: 0, borderWidth: 2, tension: 0.2 },
+          { label: 'Projected', data: future, borderColor: '#0f766e', borderDash: [5, 4],
+            fill: false, pointRadius: 0, borderWidth: 2, tension: 0.2 }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: false,
+        interaction: { mode: 'nearest', axis: 'x', intersect: false },
+        plugins: {
+          legend: { display: true, labels: { boxWidth: 24, boxHeight: 0 } },
+          tooltip: {
+            callbacks: {
+              title: items => fmtWhen(charts.blood.$now + items[0].parsed.x * H),
+              label: item => `${item.parsed.y.toFixed(1)} ng/mL`
+            }
+          }
+        },
+        scales: {
+          x: {
+            type: 'linear', min: -CHART_PAST_H, max: CHART_FUTURE_H,
+            ticks: {
+              stepSize: 3,
+              callback: v => (v === 0 ? 'now' : fmtTime(charts.blood ? charts.blood.$now + v * H : now + v * H))
+            }
+          },
+          y: { beginAtZero: true, suggestedMax: 5, title: { display: true, text: 'ng/mL' } }
+        }
+      }
+    });
+    charts.blood.$now = now;
+  }
+
+  function renderLogItem(log, withDate) {
+    const t = Date.parse(log.timestamp);
+    const when = withDate
+      ? new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' ' + fmtTime(t)
+      : fmtTime(t);
+    const meta = [when];
+    if (log.type === 'patch') meta.push((log.durationH || C.DEFAULT_PATCH_HOURS) + ' h wear');
+    if (log.strength) meta.push(Number(log.strength) + (log.type === 'vape' ? ' mg/mL' : ' mg strength'));
+    if (log.craving) meta.push('craving ' + Number(log.craving) + '/10');
+    if (log.mood) meta.push(escapeHtml(log.mood));
+    const id = escapeHtml(log.id);
+    return `<div class="log-item">
+      <div>
+        <strong>${escapeHtml(typeLabel(log.type))}</strong> × ${Number(log.quantity) || 1} · ~${Number(log.estimatedMg) || 0} mg
+        <div class="meta">${meta.join(' · ')}${log.notes ? '<br>' + escapeHtml(log.notes) : ''}</div>
+      </div>
+      <div class="actions">
+        <button class="edit" data-action="edit-log" data-id="${id}">Edit</button>
+        <button data-action="delete-log" data-id="${id}">Delete</button>
+      </div>
+    </div>`;
+  }
+
+  function renderHistory() {
+    const days = parseInt($('filterDays').value, 10);
+    const cutoff = isNaN(days) ? 0 : Date.now() - days * 86400000;
+    const filtered = logs.filter(l => Date.parse(l.timestamp) >= cutoff)
+      .sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
+    $('historyList').innerHTML = filtered.length
+      ? filtered.map(l => renderLogItem(l, true)).join('')
+      : '<p class="small">No entries in this period.</p>';
+  }
+
+  function renderCharts() {
+    // Last 30 local calendar days, including today.
+    const byDay = C.totalsByDay(logs);
+    const keys = [];
+    for (let i = 29; i >= 0; i--) {
+      const d = C.startOfDay(Date.now());
+      d.setDate(d.getDate() - i);
+      keys.push(C.dayKey(d));
+    }
+    const data = keys.map(k => Math.round((byDay[k] || 0) * 10) / 10);
+    const inRange = logs.filter(l => C.dayKey(l.timestamp) >= keys[0] && C.dayKey(l.timestamp) <= keys[29]);
+
+    const byType = {};
+    inRange.forEach(l => {
+      const t = C.PRODUCTS[l.type] ? l.type : 'other';
+      byType[t] = (byType[t] || 0) + (Number(l.estimatedMg) || 0);
+    });
+    const typeKeys = Object.keys(byType).sort((a, b) => byType[b] - byType[a]);
+
+    if (window.Chart) {
+      if (charts.trend) charts.trend.destroy();
+      charts.trend = new Chart($('trendChart'), {
+        type: 'bar',
+        data: {
+          labels: keys.map(k => k.slice(5)),
+          datasets: [{ label: 'Est. mg absorbed', data, backgroundColor: '#0f766e', borderRadius: 4 }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: { y: { beginAtZero: true, title: { display: true, text: 'mg' } } }
+        }
+      });
+
+      if (charts.type) charts.type.destroy();
+      charts.type = new Chart($('typeChart'), {
+        type: 'doughnut',
+        data: {
+          labels: typeKeys.map(typeLabel),
+          datasets: [{
+            data: typeKeys.map(t => Math.round(byType[t] * 10) / 10),
+            backgroundColor: ['#0f766e', '#f59e0b', '#6366f1', '#ec4899', '#0ea5e9', '#94a3b8']
+          }]
+        },
+        options: { responsive: true, maintainAspectRatio: false }
+      });
+    }
+
+    const total30 = data.reduce((a, b) => a + b, 0);
+    const daysWithUse = data.filter(v => v > 0).length;
+    const cravings = inRange.map(l => Number(l.craving)).filter(v => v > 0);
+    const avgCraving = cravings.length ? cravings.reduce((a, b) => a + b, 0) / cravings.length : null;
+    const items = [
+      `Average ~${(total30 / 30).toFixed(1)} mg/day over the last 30 days`,
+      `Days with any nicotine: ${daysWithUse} of 30`,
+      `Most used product type: ${typeKeys.length ? typeLabel(typeKeys[0]) : '—'}`,
+      `Highest single day: ${Math.max(...data, 0).toFixed(1)} mg`,
+      `Average craving when logging: ${avgCraving === null ? '—' : avgCraving.toFixed(1) + '/10'}`,
+      `Total entries: ${logs.length}`
+    ];
+    $('insights').innerHTML = items.map(i => `<li>${escapeHtml(i)}</li>`).join('');
+  }
+
+  // ---- Settings ----------------------------------------------------------
+
+  function fillSettingsForm() {
+    $('dailyGoal').value = settings.dailyGoal === null || settings.dailyGoal === undefined ? '' : settings.dailyGoal;
+    $('trackStreak').checked = settings.trackStreak !== false;
+    $('weightUnit').value = settings.weightUnit === 'lb' ? 'lb' : 'kg';
+    $('weight').value = settings.weightKg
+      ? Math.round((settings.weightUnit === 'lb' ? settings.weightKg * LB_PER_KG : settings.weightKg) * 10) / 10
+      : '';
+    $('halfLife').value = settings.halfLifeH || '';
+    $('showCotinine').checked = settings.showCotinine !== false;
+  }
+
+  function saveSettings() {
+    const goal = parseFloat($('dailyGoal').value);
+    const weight = parseFloat($('weight').value);
+    const unit = $('weightUnit').value;
+    const halfLife = parseFloat($('halfLife').value);
+    const weightKg = weight > 0 ? (unit === 'lb' ? weight / LB_PER_KG : weight) : null;
+
+    if (weightKg !== null && (weightKg < 20 || weightKg > 400)) {
+      toast('Please enter a realistic body weight');
+      return;
+    }
+    if (isFinite(halfLife) && (halfLife < 0.5 || halfLife > 6)) {
+      toast('Half-life should be between 0.5 and 6 hours');
+      return;
+    }
+    settings.dailyGoal = isFinite(goal) && goal >= 0 ? goal : null;
+    settings.trackStreak = $('trackStreak').checked;
+    settings.weightKg = weightKg;
+    settings.weightUnit = unit;
+    settings.halfLifeH = isFinite(halfLife) ? halfLife : null;
+    settings.showCotinine = $('showCotinine').checked;
+    saveSettingsStorage();
+    renderAll();
+    toast('Settings saved');
+  }
+
+  // ---- Data --------------------------------------------------------------
+
+  function exportCSV() {
+    if (logs.length === 0) { toast('No data to export'); return; }
+    const sorted = logs.slice().sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
+    const blob = new Blob([C.toCSV(sorted)], { type: 'text/csv' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `nicotrack-export-${C.dayKey(Date.now())}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function importCSV(e) {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const incoming = C.fromCSV(reader.result);
+      if (!incoming.length) { toast('No valid entries found in that file'); return; }
+      const added = C.mergeLogs(logs, incoming);
+      saveLogs();
+      renderAll();
+      const skipped = incoming.length - added;
+      toast(`Imported ${added} entr${added === 1 ? 'y' : 'ies'}` + (skipped ? `, skipped ${skipped} duplicate${skipped === 1 ? '' : 's'}` : ''));
+    };
+    reader.onerror = () => toast('Could not read that file');
+    reader.readAsText(file);
+  }
+
+  function clearData() {
+    if (!confirm('This will permanently delete all logs and settings on this device. Continue?')) return;
+    logs = [];
+    settings = { ...DEFAULT_SETTINGS };
+    localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem(SETTINGS_KEY);
+    fillSettingsForm();
+    resetForm();
+    renderAll();
+    toast('All data cleared');
+  }
+})();

@@ -1,45 +1,52 @@
 import SwiftUI
+import WatchKit
 
 struct ContentView: View {
     @StateObject private var store = Store()
-    @State private var showingLog = false
-    
+
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 12) {
+                    // Estimated blood level, refreshed every minute
+                    TimelineView(.periodic(from: .now, by: 60)) { context in
+                        VStack(spacing: 2) {
+                            Text("\(store.bloodLevel(at: context.date), specifier: "%.1f")")
+                                .font(.system(size: 36, weight: .bold, design: .rounded))
+                                .foregroundStyle(.teal)
+                            Text("ng/mL in blood (est.)")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+
                     // Today summary
                     VStack(spacing: 4) {
-                        Text("\(store.todayMg, specifier: \"%.1f\") mg")
-                            .font(.system(size: 36, weight: .bold, design: .rounded))
-                            .foregroundStyle(.teal)
-                        Text("today")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                        
+                        Text("\(store.todayMg, specifier: "%.1f") mg today")
+                            .font(.headline)
+
                         if let goal = store.dailyGoal {
                             ProgressView(value: min(store.todayMg / max(goal, 0.1), 1.0))
                                 .tint(store.todayMg > goal ? .red : .teal)
-                            Text("Goal: \(goal, specifier: \"%.0f\") mg")
+                            Text("Goal: \(goal, specifier: "%.0f") mg")
                                 .font(.caption2)
+                            Text("Streak: \(store.streak)d")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                         }
-                        
-                        Text("Streak: \(store.streak)d")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
                     }
-                    .padding(.vertical, 8)
-                    
+                    .padding(.vertical, 4)
+
                     // Quick log buttons
                     Text("Quick Log")
                         .font(.headline)
-                    
+
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
-                        ForEach(Array(productEstimates.keys.sorted()), id: \.self) { type in
+                        ForEach(products) { product in
                             Button {
-                                quickLog(type: type)
+                                quickLog(product)
                             } label: {
-                                Text(type)
+                                Text(product.name)
                                     .font(.caption)
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 8)
@@ -48,19 +55,19 @@ struct ContentView: View {
                             .tint(.teal)
                         }
                     }
-                    
-                    // Recent
+
+                    // Today's entries
                     if !store.todayLogs.isEmpty {
                         Text("Today")
                             .font(.headline)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                        
+
                         ForEach(store.todayLogs.reversed()) { entry in
                             HStack {
                                 VStack(alignment: .leading) {
                                     Text(entry.type)
                                         .font(.caption.bold())
-                                    Text("\(entry.estimatedMg, specifier: \"%.1f\") mg")
+                                    Text("\(entry.estimatedMg, specifier: "%.1f") mg")
                                         .font(.caption2)
                                         .foregroundStyle(.secondary)
                                 }
@@ -68,6 +75,15 @@ struct ContentView: View {
                                 Text(entry.timestamp, style: .time)
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
+                                Button {
+                                    store.delete(entry.id)
+                                } label: {
+                                    Image(systemName: "trash")
+                                        .font(.caption2)
+                                }
+                                .buttonStyle(.plain)
+                                .foregroundStyle(.red)
+                                .accessibilityLabel("Delete entry")
                             }
                             .padding(.vertical, 2)
                         }
@@ -78,19 +94,24 @@ struct ContentView: View {
             .navigationTitle("NicoTrack")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    NavigationLink("Settings") {
+                    NavigationLink {
                         SettingsView(store: store)
+                    } label: {
+                        Image(systemName: "gearshape")
                     }
                 }
             }
         }
     }
-    
-    func quickLog(type: String) {
-        let mg = productEstimates[type] ?? 1.0
-        let entry = LogEntry(type: type, quantity: 1, estimatedMg: mg)
+
+    func quickLog(_ product: Product) {
+        let entry = LogEntry(
+            type: product.name,
+            quantity: 1,
+            estimatedMg: product.estimatedMg,
+            durationH: product.absorbHalfMin == nil ? BloodModel.defaultPatchHours : nil
+        )
         store.add(entry)
-        // Haptic
         WKInterfaceDevice.current().play(.click)
     }
 }
@@ -98,26 +119,38 @@ struct ContentView: View {
 struct SettingsView: View {
     @ObservedObject var store: Store
     @State private var goalText = ""
-    
+    @State private var weightText = ""
+
     var body: some View {
         Form {
             Section("Daily Goal (mg)") {
                 TextField("Optional", text: $goalText)
-                    .onAppear {
-                        if let g = store.dailyGoal {
-                            goalText = String(format: "%.0f", g)
-                        }
-                    }
+            }
+            Section("Body Weight (kg)") {
+                TextField("70", text: $weightText)
+            }
+            Section {
                 Button("Save") {
-                    store.dailyGoal = Double(goalText)
+                    store.dailyGoal = number(from: goalText, allowZero: true)
+                    store.weightKg = number(from: weightText, allowZero: false)
                 }
             }
             Section {
-                Text("Estimates are rough averages only (≈1.2 mg/cigarette, etc.). Not actual blood levels.")
+                Text("Blood levels are estimated from logged doses using rough averages (about 1.2 mg per cigarette, 2 hour half-life). They are not measurements.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
         }
         .navigationTitle("Settings")
+        .onAppear {
+            if let g = store.dailyGoal { goalText = String(format: "%.0f", g) }
+            if let w = store.weightKg { weightText = String(format: "%.0f", w) }
+        }
+    }
+
+    private func number(from text: String, allowZero: Bool) -> Double? {
+        let cleaned = text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
+        guard let value = Double(cleaned), value >= 0, allowZero || value > 0 else { return nil }
+        return value
     }
 }
