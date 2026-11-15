@@ -15,6 +15,7 @@
 
   const MIN = 60000;
   const LN2 = Math.LN2;
+  const LB_PER_KG = 2.20462;
 
   // Nicotine: volume of distribution ~2.6 L/kg, elimination half-life ~2 h.
   const NIC_VD_L_PER_KG = 2.6;
@@ -457,13 +458,68 @@
     return added;
   }
 
+  // Body-weight unit helpers. A field value is kept in the selected unit;
+  // weightKgFromDisplay turns it into kilograms, displayWeight back into a display number.
+  function weightKgFromDisplay(value, unit) {
+    const n = Number(value);
+    if (!isFinite(n) || !(n > 0)) return null;
+    return unit === 'lb' ? n / LB_PER_KG : n;
+  }
+
+  function displayWeight(kg, unit) {
+    const k = Number(kg);
+    if (!isFinite(k) || !(k > 0)) return null;
+    return round1(unit === 'lb' ? k * LB_PER_KG : k);
+  }
+
+  // True when now is inside the window ending at latest (both ends included),
+  // so a last-dose alert never fires once that time has already passed.
+  function cutoffAlertDue(latestMs, nowMs, windowMin) {
+    const w = typeof windowMin === 'number' && isFinite(windowMin) ? windowMin : 15;
+    if (typeof latestMs !== 'number' || typeof nowMs !== 'number') return false;
+    if (!isFinite(latestMs) || !isFinite(nowMs)) return false;
+    const start = latestMs - w * MIN;
+    return nowMs >= start && nowMs <= latestMs;
+  }
+
+  // Clamp a stored / imported settings blob to the same bounds the settings form uses.
+  // A partial object fills missing keys with the defaults; anything else gives defaults only.
+  function sanitizeSettings(input) {
+    const src = (input && typeof input === 'object') ? input : {};
+    const numRange = (v, lo, hi) =>
+      typeof v === 'number' && isFinite(v) && v >= lo && v <= hi ? v : null;
+    const out = {
+      dailyGoal: typeof src.dailyGoal === 'number' && isFinite(src.dailyGoal) && src.dailyGoal >= 0 ? src.dailyGoal : null,
+      trackStreak: typeof src.trackStreak === 'boolean' ? src.trackStreak : true,
+      weightKg: numRange(src.weightKg, 20, 400),
+      weightUnit: src.weightUnit === 'lb' ? 'lb' : 'kg',
+      halfLifeH: numRange(src.halfLifeH, 0.5, 6),
+      showCotinine: typeof src.showCotinine === 'boolean' ? src.showCotinine : true,
+      zoneMin: typeof src.zoneMin === 'number' && isFinite(src.zoneMin) && src.zoneMin > 0 ? src.zoneMin : null,
+      zoneMax: typeof src.zoneMax === 'number' && isFinite(src.zoneMax) && src.zoneMax > 0 ? src.zoneMax : null,
+      bedtime: '',
+      sleepLimit: typeof src.sleepLimit === 'number' && isFinite(src.sleepLimit) && src.sleepLimit > 0 ? src.sleepLimit : null,
+      presets: Array.isArray(src.presets) ? src.presets : [],
+      chartHours: [12, 24, 48].indexOf(src.chartHours) >= 0 ? src.chartHours : 12,
+      scale: numRange(src.scale, 0.25, 4),
+      alerts: typeof src.alerts === 'boolean' ? src.alerts : false
+    };
+    if (typeof src.bedtime === 'string') {
+      const m = /^(\d{1,2}):(\d{2})$/.exec(src.bedtime);
+      if (m && Number(m[1]) <= 23 && Number(m[2]) <= 59) out.bedtime = src.bedtime;
+    }
+    if (out.zoneMin !== null && out.zoneMax !== null && out.zoneMax <= out.zoneMin) out.zoneMax = null;
+    return out;
+  }
+
   return {
     PRODUCTS, CATALOG, DEFAULT_WEIGHT_KG, DEFAULT_HALF_LIFE_H, DEFAULT_PATCH_HOURS, CLEAR_THRESHOLD_NG_ML,
-    NIC_VD_L_PER_KG, COT_FRACTION, COT_MW_RATIO, COT_VD_L_PER_KG, COT_HALF_LIFE_MIN,
+    NIC_VD_L_PER_KG, COT_FRACTION, COT_MW_RATIO, COT_VD_L_PER_KG, COT_HALF_LIFE_MIN, LB_PER_KG,
     estimateAbsorbedMg, toDoses, doseAmount, nicotineLevel, nicotineSeries, cotinineLevel,
     calibrationFromCotinine, dosingPattern,
     timeInRange, dropsBelowAt, peakBetween, makeDose, latestDoseTime, dailyPeaks,
     summarize, dayKey, startOfDay, totalsByDay, calculateStreak,
-    toCSV, fromCSV, mergeLogs, newId
+    toCSV, fromCSV, mergeLogs, newId,
+    weightKgFromDisplay, displayWeight, cutoffAlertDue, sanitizeSettings
   };
 });

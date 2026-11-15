@@ -252,3 +252,70 @@ test('catalogue entries are valid products with usable estimates', () => {
   });
   assert.equal(new Set(C.CATALOG.map(c => c.name)).size, C.CATALOG.length);
 });
+
+test('weight unit helpers convert the field value both ways', () => {
+  // 80 kg <-> 176.4 lb (80 * 2.20462 rounded to one decimal).
+  assert.equal(C.displayWeight(80, 'lb'), 176.4);
+  assert.equal(C.displayWeight(176.4, 'kg'), 176.4);
+  assert.equal(C.displayWeight(80, 'kg'), 80);
+  // weightKgFromDisplay returns raw kg (only displayWeight rounds).
+  assert.ok(Math.abs(C.weightKgFromDisplay('176.4', 'lb') - 176.4 / 2.20462) < 1e-9);
+  assert.equal(C.weightKgFromDisplay(80, 'kg'), 80);
+  assert.ok(Math.abs(C.weightKgFromDisplay(80, 'lb') - 80 / 2.20462) < 1e-9);
+  // Non-positive / missing values stay empty.
+  assert.equal(C.weightKgFromDisplay('', 'kg'), null);
+  assert.equal(C.weightKgFromDisplay(0, 'kg'), null);
+  assert.equal(C.weightKgFromDisplay(-5, 'kg'), null);
+  assert.equal(C.displayWeight(0, 'kg'), null);
+  assert.equal(C.displayWeight(null, 'kg'), null);
+});
+
+test('cutoffAlertDue fires only inside the window ending at the latest dose time', () => {
+  const MIN = 60000;
+  const latest = 12 * 60 * MIN; // midnight-ish anchor
+  assert.equal(C.cutoffAlertDue(latest, latest - 20 * MIN), false); // too early
+  assert.equal(C.cutoffAlertDue(latest, latest - 15 * MIN), true);  // exactly 15 min before
+  assert.equal(C.cutoffAlertDue(latest, latest - 5 * MIN), true);   // inside the window
+  assert.equal(C.cutoffAlertDue(latest, latest), true);              // exactly at latest
+  assert.equal(C.cutoffAlertDue(latest, latest + 1), false);         // just past the cutoff
+  assert.equal(C.cutoffAlertDue(null, latest), false);               // no time set
+});
+
+test('sanitizeSettings keeps a valid object, fixes bad values, and defaults on null', () => {
+  const full = {
+    dailyGoal: 30, trackStreak: true, weightKg: 80, weightUnit: 'lb', halfLifeH: 2,
+    showCotinine: false, zoneMin: 5, zoneMax: 15, bedtime: '23:00', sleepLimit: 4,
+    presets: [{ id: 'a', name: 'x', type: 'pouch', strength: 6, mg: 2, price: 0.5 }],
+    chartHours: 24, scale: 1.5, alerts: true
+  };
+  // A full valid object is kept as-is.
+  assert.deepEqual(C.sanitizeSettings(full), full);
+
+  // Out-of-bounds / wrong-type values are corrected to defaults; the equal-range case clears the ceiling.
+  const bad = C.sanitizeSettings({
+    weightKg: 10, weightUnit: 'oz', halfLifeH: 0.1, scale: 10,
+    chartHours: 7, bedtime: '99:00', zoneMin: 5, zoneMax: 5, presets: 'nope'
+  });
+  assert.equal(bad.weightKg, null);
+  assert.equal(bad.weightUnit, 'kg');
+  assert.equal(bad.halfLifeH, null);
+  assert.equal(bad.scale, null);
+  assert.equal(bad.chartHours, 12);
+  assert.equal(bad.bedtime, '');
+  assert.equal(bad.zoneMin, 5);
+  assert.equal(bad.zoneMax, null);   // ceiling not above the floor
+  assert.deepEqual(bad.presets, []);
+
+  // Partial / missing keys fill the documented defaults.
+  const def = C.sanitizeSettings(null);
+  assert.deepEqual(def, {
+    dailyGoal: null, trackStreak: true, weightKg: null, weightUnit: 'kg', halfLifeH: null,
+    showCotinine: true, zoneMin: null, zoneMax: null, bedtime: '', sleepLimit: null,
+    presets: [], chartHours: 12, scale: null, alerts: false
+  });
+
+  // Presets pass through when they are an array, otherwise become an empty array.
+  const arr = [{ id: 'a' }, 3, null];
+  assert.equal(C.sanitizeSettings({ presets: arr }).presets, arr);
+  assert.deepEqual(C.sanitizeSettings({}).presets, []);
+});

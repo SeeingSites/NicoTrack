@@ -45,8 +45,15 @@ function serve() {
   assert.equal(await text('#bloodNow'), '0.0');
   await page.click('[data-tab=settings]');
   await page.fill('#dailyGoal', '3');
-  await page.fill('#weight', '176');
+  // Changing the weight unit must convert the number in the field.
+  await page.fill('#weight', '80');
   await page.selectOption('#weightUnit', 'lb');
+  assert.equal(await page.inputValue('#weight'), '176.4');
+  await page.selectOption('#weightUnit', 'kg');
+  assert.equal(await page.inputValue('#weight'), '80');
+  // Set the real weight: choose lb first, then fill 176 (stored as ~80 kg).
+  await page.selectOption('#weightUnit', 'lb');
+  await page.fill('#weight', '176');
   await page.selectOption('#metabolism', '1.5');
   assert.equal(await page.inputValue('#halfLife'), '1.5');
   await page.fill('#halfLife', '2');

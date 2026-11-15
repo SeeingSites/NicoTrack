@@ -14,7 +14,6 @@
     presets: [], chartHours: 12, scale: null, alerts: false
   };
   const BACKUP_VERSION = 1;
-  const LB_PER_KG = 2.20462;
   const CHART_FUTURE_H = { 12: 6, 24: 8, 48: 12 };
   const H = 3600000;
 
@@ -26,6 +25,7 @@
   let toastTimer = null;
   let alertState = { belowFloor: null, cutoffFor: null };
   let latestDoseInfo = null;
+  let lastWeightUnit = 'kg'; // unit the #weight field currently shows, so switching converts
 
   const $ = id => document.getElementById(id);
 
@@ -62,10 +62,11 @@
     } catch (e) {
       logs = [];
     }
+    let parsed;
     try {
-      const parsed = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
-      if (parsed && typeof parsed === 'object') settings = { ...DEFAULT_SETTINGS, ...parsed };
+      parsed = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
     } catch (e) { /* keep defaults */ }
+    settings = C.sanitizeSettings(parsed);
     settings.presets = Array.isArray(settings.presets) ? settings.presets.slice() : [];
     if (!CHART_FUTURE_H[settings.chartHours]) settings.chartHours = 12;
   }
@@ -137,8 +138,7 @@
       alertState.belowFloor = below;
     }
     if (latestDoseInfo && latestDoseInfo.latest !== null) {
-      const left = latestDoseInfo.latest - now;
-      if (left <= 15 * 60000 && alertState.cutoffFor !== latestDoseInfo.bed) {
+      if (C.cutoffAlertDue(latestDoseInfo.latest, now) && alertState.cutoffFor !== latestDoseInfo.bed) {
         alertState.cutoffFor = latestDoseInfo.bed;
         notify('Last-dose time for sleep', `Latest time for another ${latestDoseInfo.name} is ${fmtTime(latestDoseInfo.latest)}`);
       }
@@ -273,6 +273,7 @@
     $('craving').addEventListener('input', () => {
       $('cravingVal').textContent = $('craving').value;
     });
+    $('weightUnit').addEventListener('change', onWeightUnitChange);
 
     $('logForm').addEventListener('submit', e => {
       e.preventDefault();
@@ -852,10 +853,13 @@
   function fillSettingsForm() {
     $('dailyGoal').value = settings.dailyGoal === null || settings.dailyGoal === undefined ? '' : settings.dailyGoal;
     $('trackStreak').checked = settings.trackStreak !== false;
-    $('weightUnit').value = settings.weightUnit === 'lb' ? 'lb' : 'kg';
-    $('weight').value = settings.weightKg
-      ? Math.round((settings.weightUnit === 'lb' ? settings.weightKg * LB_PER_KG : settings.weightKg) * 10) / 10
-      : '';
+    const unit = settings.weightUnit === 'lb' ? 'lb' : 'kg';
+    $('weightUnit').value = unit;
+    // Show the stored kilograms in the selected unit; the first value is the last unit's field value.
+    const shown = C.displayWeight(settings.weightKg, unit);
+    $('weight').value = shown === null ? '' : shown;
+    $('weight').min = unit === 'lb' ? 44 : 20; // 20 kg, expressed in the selected unit
+    lastWeightUnit = unit;
     $('halfLife').value = settings.halfLifeH || '';
     $('showCotinine').checked = settings.showCotinine !== false;
     $('alerts').checked = !!settings.alerts;
@@ -865,12 +869,22 @@
     $('sleepLimit').value = num(settings.sleepLimit) === null ? '' : settings.sleepLimit;
   }
 
+  // Keep the entered number correct as the unit toggles: convert the current field
+  // value from the unit it was shown in to the newly selected one.
+  function onWeightUnitChange() {
+    const unit = $('weightUnit').value === 'lb' ? 'lb' : 'kg';
+    const kg = C.weightKgFromDisplay($('weight').value, lastWeightUnit);
+    const shown = C.displayWeight(kg, unit);
+    $('weight').value = shown === null ? '' : shown;
+    $('weight').min = unit === 'lb' ? 44 : 20;
+    lastWeightUnit = unit;
+  }
+
   function saveSettings() {
     const goal = parseFloat($('dailyGoal').value);
-    const weight = parseFloat($('weight').value);
     const unit = $('weightUnit').value;
+    const weightKg = C.weightKgFromDisplay($('weight').value, unit);
     const halfLife = parseFloat($('halfLife').value);
-    const weightKg = weight > 0 ? (unit === 'lb' ? weight / LB_PER_KG : weight) : null;
 
     if (weightKg !== null && (weightKg < 20 || weightKg > 400)) {
       toast('Please enter a realistic body weight');
@@ -1030,15 +1044,8 @@
       // Entries go through the same validation as CSV import.
       const added = C.mergeLogs(logs, C.fromCSV(C.toCSV(data.logs)));
       if (data.settings && typeof data.settings === 'object') {
-        const clean = {};
-        Object.keys(DEFAULT_SETTINGS).forEach(k => {
-          if (k in data.settings && typeof data.settings[k] === typeof DEFAULT_SETTINGS[k]
-            || (DEFAULT_SETTINGS[k] === null && (data.settings[k] === null || typeof data.settings[k] === 'number'))) {
-            clean[k] = data.settings[k];
-          }
-        });
-        settings = { ...DEFAULT_SETTINGS, ...clean };
-        settings.presets = (Array.isArray(clean.presets) ? clean.presets : [])
+        settings = C.sanitizeSettings(data.settings);
+        settings.presets = (Array.isArray(data.settings.presets) ? data.settings.presets : [])
           .filter(p => p && typeof p.name === 'string' && C.PRODUCTS[p.type] && Number(p.mg) > 0)
           .map(p => ({ id: C.newId(), name: p.name.slice(0, 40), type: p.type,
             strength: Number(p.strength) || null, mg: Number(p.mg), price: Number(p.price) || null }));
