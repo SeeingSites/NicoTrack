@@ -73,6 +73,24 @@ fun TodayScreen(data: AppData, now: Long, onOverlay: (Overlay) -> Unit) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.testTag("todayList"),
     ) {
+        // Logging is the most common action, so these come first and need no scrolling.
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { onOverlay(Overlay.QuickLog) }, modifier = Modifier.testTag("quickLogButton")) {
+                        Text("+ Quick Log")
+                    }
+                    OutlinedButton(onClick = { onOverlay(Overlay.Entry(null)) }) { Text("Detailed Log") }
+                }
+                if (last != null) {
+                    OutlinedButton(
+                        onClick = { Store.mutate { it.repeatingLast(System.currentTimeMillis()) } },
+                        modifier = Modifier.testTag("repeatLastButton"),
+                    ) { Text("↻ ${last.displayName} × ${Fmt.mg(last.quantity)} again") }
+                }
+            }
+        }
+
         item {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -106,23 +124,6 @@ fun TodayScreen(data: AppData, now: Long, onOverlay: (Overlay) -> Unit) {
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                }
-            }
-        }
-
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { onOverlay(Overlay.QuickLog) }, modifier = Modifier.testTag("quickLogButton")) {
-                        Text("+ Quick Log")
-                    }
-                    OutlinedButton(onClick = { onOverlay(Overlay.Entry(null)) }) { Text("Detailed Log") }
-                }
-                if (last != null) {
-                    OutlinedButton(
-                        onClick = { Store.mutate { it.repeatingLast(System.currentTimeMillis()) } },
-                        modifier = Modifier.testTag("repeatLastButton"),
-                    ) { Text("↻ ${last.displayName} × ${Fmt.mg(last.quantity)} again") }
                 }
             }
         }
