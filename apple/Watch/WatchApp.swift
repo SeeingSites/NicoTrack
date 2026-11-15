@@ -20,7 +20,17 @@ final class WatchModel: ObservableObject {
     @Published private(set) var data: AppData
 
     init() {
+        // UI tests pass these arguments to work on throwaway data.
+        let arguments = ProcessInfo.processInfo.arguments
+        if arguments.contains("-uitest") {
+            SharedStore.overrideURL = FileManager.default.temporaryDirectory
+                .appendingPathComponent("nicotrack-uitest-\(UUID().uuidString).json")
+        }
         data = SharedStore.load()
+        if arguments.contains("-uitest-seed") {
+            data = WatchModel.sampleData()
+            SharedStore.save(data)
+        }
         SyncSession.shared.onReceive = { [weak self] remote in
             Task { @MainActor in self?.receive(remote) }
         }
@@ -36,6 +46,21 @@ final class WatchModel: ObservableObject {
         data = copy
         SharedStore.save(data)
         SyncSession.shared.send(data)
+    }
+
+    /// Sample data for UI tests.
+    static func sampleData(now: Date = Date()) -> AppData {
+        var data = AppData()
+        data.settings.weightKg = 80
+        data.settings.zoneMin = 8
+        data.settings.zoneMax = 18
+        let preset = Preset(name: "Zyn 6 mg", type: .pouch, strength: 6, mg: 2.7)
+        data.settings.presets = [preset]
+        for hoursAgo in [11.0, 9, 7, 5, 3.2, 1.5, 0.4] {
+            data.logDose(type: .pouch, preset: preset, at: now.addingTimeInterval(-hoursAgo * 3600))
+        }
+        data.settingsModified = now
+        return data
     }
 
     private func receive(_ remote: AppData) {
@@ -67,6 +92,7 @@ struct WatchContentView: View {
                     Text("\(Fmt.mg(today.reduce(0) { $0 + $1.estimatedMg })) mg today")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("todayTotal")
 
                     if let last = model.data.lastEntry {
                         Button {
@@ -78,6 +104,7 @@ struct WatchContentView: View {
                                 .minimumScaleFactor(0.7)
                         }
                         .tint(.teal)
+                        .accessibilityIdentifier("repeatLast")
                     }
 
                     Text("Quick Log")
@@ -106,6 +133,7 @@ struct WatchContentView: View {
                             }
                             .buttonStyle(.bordered)
                             .tint(.teal)
+                            .accessibilityIdentifier("quick-\(type.rawValue)")
                         }
                     }
 
@@ -162,6 +190,7 @@ struct LevelSummaryView: View {
             Text(Fmt.level(level))
                 .font(.system(size: 40, weight: .bold, design: .rounded))
                 .foregroundStyle(.teal)
+                .accessibilityIdentifier("levelValue")
             Text("ng/mL in blood (est.)")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
@@ -170,6 +199,7 @@ struct LevelSummaryView: View {
                     Text("Above ceiling — hold off")
                         .font(.caption2.bold())
                         .foregroundStyle(.red)
+                        .accessibilityIdentifier("rangeAbove")
                 } else if level < floor {
                     Text("Below target range")
                         .font(.caption2.bold())
@@ -178,6 +208,7 @@ struct LevelSummaryView: View {
                     Text("In target range")
                         .font(.caption2.bold())
                         .foregroundStyle(.teal)
+                        .accessibilityIdentifier("rangeInside")
                 }
             }
             if floor > 0, level >= floor, let drop = BloodModel.dropsBelow(doses, floor: floor, from: now, profile: profile) {

@@ -9,6 +9,7 @@ Native SwiftUI apps that estimate your blood nicotine level from logged doses, u
 - `Watch/` — the Apple Watch companion app.
 - `Shared/` — storage location, Siri/Shortcuts actions and iPhone–Watch sync, used by more than one target.
 - `UITests/` — simulator tests that drive the iPhone app.
+- `WatchUITests/` — simulator tests that drive the watch app.
 - `project.yml` — [XcodeGen](https://github.com/yonaskolb/XcodeGen) spec that produces the Xcode project.
 
 ## Features

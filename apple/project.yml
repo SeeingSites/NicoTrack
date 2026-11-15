@@ -89,7 +89,24 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.example.nicotrack.uitests
         GENERATE_INFOPLIST_FILE: YES
+  NicoTrackWatchUITests:
+    type: bundle.ui-testing
+    platform: watchOS
+    sources: [WatchUITests]
+    dependencies:
+      - target: NicoTrackWatch
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.nicotrack.watchuitests
+        GENERATE_INFOPLIST_FILE: YES
 schemes:
+  NicoTrackWatch:
+    build:
+      targets:
+        NicoTrackWatch: all
+        NicoTrackWatchUITests: [test]
+    test:
+      targets: [NicoTrackWatchUITests]
   NicoTrack:
     build:
       targets:

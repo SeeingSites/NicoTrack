@@ -5,6 +5,8 @@ A native Android app (Kotlin, Jetpack Compose) that estimates your blood nicotin
 ## What's here
 - `core/` — plain Kotlin module with the blood-level model, product estimates, calibration, backup format and merge. It has unit tests and no Android dependencies.
 - `app/` — the Android app: Today, History, Stats and Settings screens, alerts and a home-screen widget.
+- `wear/` — the Wear OS watch app: level, range status, quick log and today's entries.
+- `shared/` — phone–watch sync code compiled into both apps.
 
 ## Features
 - Estimated blood nicotine now, with trend, peak today, time to fall below 1 ng/mL and optional cotinine
@@ -17,6 +19,7 @@ A native Android app (Kotlin, Jetpack Compose) that estimates your blood nicotin
 - Calibration against a blood cotinine lab result
 - Alerts scheduled ahead of time, so they arrive when the app is closed
 - Home-screen widget with the current level and a "Log again" button
+- Wear OS app that syncs recent entries, settings and saved products with the phone
 - Backups in the same JSON format as the web and iPhone apps
 
 ## Running it
@@ -32,10 +35,14 @@ CI also uploads a debug APK (`nicotrack-debug-apk`) on every run of the Android 
 ```
 ./gradlew :core:test                     # model and data tests
 ./gradlew :app:connectedDebugAndroidTest # UI tests; needs a device or emulator
+./gradlew :wear:connectedDebugAndroidTest # watch UI tests; needs a Wear OS device or emulator
 ```
 On a machine without the Android SDK, `NICOTRACK_CORE_ONLY=1 ./gradlew :core:test` runs the model tests alone.
 
+## Watch app
+Install the `wear` module on a Wear OS 3+ watch (`./gradlew :wear:installDebug` with the watch connected over ADB). It works on its own; when the phone app is installed too, the two exchange data through the Wear OS Data Layer. For that they must share the same application ID and signing key, which debug builds from one machine do.
+
 ## Not included
-- Wear OS app.
-- Sync between devices. Use backup and restore to move data.
+- Wear OS tile or complication.
+- Sync between phones. Use backup and restore to move data.
 - CSV import and export (the web app has these).
