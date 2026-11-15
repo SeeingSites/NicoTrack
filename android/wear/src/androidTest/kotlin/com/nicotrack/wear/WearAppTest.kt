@@ -1,13 +1,14 @@
 package com.nicotrack.wear
 
 import android.content.Intent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.swipe
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -34,11 +35,14 @@ class WearAppTest {
     private fun levelText(): String =
         rule.onNodeWithTag("levelValue").fetchSemanticsNode().config[SemanticsProperties.Text].first().text
 
-    /** Swipe the list up until the tagged item is on screen. */
+    /** Scroll the list in small, slow steps until the tagged item is on screen. */
     private fun scrollTo(tag: String) {
-        repeat(12) {
+        repeat(40) {
             if (exists(tag)) return
-            rule.onNodeWithTag("wearList").performTouchInput { swipeUp() }
+            // A short slow drag, so the list does not fling past the item.
+            rule.onNodeWithTag("wearList").performTouchInput {
+                swipe(start = center, end = center - Offset(0f, height * 0.2f), durationMillis = 400)
+            }
             rule.waitForIdle()
         }
         assertTrue("could not find $tag", exists(tag))
