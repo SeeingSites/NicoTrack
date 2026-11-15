@@ -1,6 +1,6 @@
 # NicoTrack
 
-A simple, private, browser-based nicotine tracker that estimates how much nicotine is in your blood, with an optional Apple Watch companion.
+A simple, private nicotine tracker that estimates how much nicotine is in your blood. It comes as a browser app and as native iPhone and Apple Watch apps that share the same model and backup format.
 
 ## Features
 - Estimated blood nicotine level (ng/mL) right now, with a curve of the last 12, 24 or 48 hours and a projection
@@ -25,7 +25,7 @@ A simple, private, browser-based nicotine tracker that estimates how much nicoti
 - Streak tracking (days at or under an optional goal)
 - All data stored locally in your browser (localStorage) — nothing leaves your device
 - Mobile-friendly, works offline, and installable as a Progressive Web App
-- Minimal watchOS starter app for quick logging and a blood-level readout on Apple Watch
+- Native iPhone app with widgets, Siri shortcuts and scheduled notifications, plus a synced Apple Watch app (see `apple/`)
 
 ## Web / PWA (primary app)
 Serve the `web/` folder with any static web server, for example:
@@ -65,16 +65,16 @@ npx playwright install chromium
 npm run test:browser     # browser smoke test
 ```
 
-GitHub Actions runs both on every push and pull request (`.github/workflows/ci.yml`). A second workflow builds the watch app on macOS when files under `watchos/` change.
+GitHub Actions runs both on every push and pull request (`.github/workflows/ci.yml`). A second workflow (`apple.yml`) tests the Swift core, builds the iPhone, widget and watch targets, and runs UI tests on a simulator when files under `apple/` change.
 
 There is no build step. Chart.js is vendored in `web/vendor/` so the app works offline.
 
-## Apple Watch
-See `watchos/` for the SwiftUI starter and how to open it in Xcode.
+## iPhone and Apple Watch
+See `apple/README.md` for the native apps and how to open them in Xcode.
 
 ## Project structure
 - `web/` — full browser app (HTML/CSS/JS + PWA)
   - `core.js` — blood-level model, estimates, streaks, CSV
   - `app.js` — user interface
 - `tests/` — unit tests for `core.js` and the browser smoke test
-- `watchos/` — watchOS Swift starter
+- `apple/` — native iPhone app, widgets and Apple Watch app, with the shared Swift core

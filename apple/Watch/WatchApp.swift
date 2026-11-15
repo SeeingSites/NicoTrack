@@ -1,0 +1,194 @@
+import SwiftUI
+import WatchKit
+import NicoCore
+
+@main
+struct NicoTrackWatchApp: App {
+    @StateObject private var model = WatchModel()
+
+    var body: some Scene {
+        WindowGroup {
+            WatchContentView()
+                .environmentObject(model)
+        }
+    }
+}
+
+/// The watch keeps its own copy of recent data and syncs it with the iPhone.
+@MainActor
+final class WatchModel: ObservableObject {
+    @Published private(set) var data: AppData
+
+    init() {
+        data = SharedStore.load()
+        SyncSession.shared.onReceive = { [weak self] remote in
+            Task { @MainActor in self?.receive(remote) }
+        }
+        SyncSession.shared.start()
+        SyncSession.shared.send(data)
+    }
+
+    func mutate(_ change: (inout AppData) -> Void) {
+        var copy = data
+        change(&copy)
+        copy.normalize()
+        guard copy != data else { return }
+        data = copy
+        SharedStore.save(data)
+        SyncSession.shared.send(data)
+    }
+
+    private func receive(_ remote: AppData) {
+        var merged = Sync.merge(data, remote)
+        // The iPhone holds the full history; the watch only needs recent entries.
+        merged.logs = merged.recentLogs(days: 30)
+        if merged != data {
+            data = merged
+            SharedStore.save(data)
+        }
+        if merged.slice(days: 14) != remote { SyncSession.shared.send(merged) }
+    }
+}
+
+struct WatchContentView: View {
+    @EnvironmentObject private var model: WatchModel
+
+    private let columns = [GridItem(.flexible()), GridItem(.flexible())]
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 12) {
+                    TimelineView(.periodic(from: .now, by: 60)) { context in
+                        LevelSummaryView(data: model.data, now: context.date)
+                    }
+
+                    let today = model.data.logs(onSameDayAs: Date())
+                    Text("\(Fmt.mg(today.reduce(0) { $0 + $1.estimatedMg })) mg today")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+
+                    if let last = model.data.lastEntry {
+                        Button {
+                            model.mutate { $0.repeatLast() }
+                            WKInterfaceDevice.current().play(.click)
+                        } label: {
+                            Label("\(last.displayName) again", systemImage: "arrow.clockwise")
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
+                        }
+                        .tint(.teal)
+                    }
+
+                    Text("Quick Log")
+                        .font(.headline)
+                    ForEach(model.data.settings.presets) { preset in
+                        Button {
+                            model.mutate { $0.logDose(type: preset.type, preset: preset) }
+                            WKInterfaceDevice.current().play(.click)
+                        } label: {
+                            Text(preset.name)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
+                                .frame(maxWidth: .infinity)
+                        }
+                        .tint(.teal)
+                    }
+                    LazyVGrid(columns: columns, spacing: 8) {
+                        ForEach(ProductType.allCases, id: \.self) { type in
+                            Button {
+                                model.mutate { $0.logDose(type: type) }
+                                WKInterfaceDevice.current().play(.click)
+                            } label: {
+                                Text(type == .gum ? "Gum" : type.label)
+                                    .font(.caption)
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.bordered)
+                            .tint(.teal)
+                        }
+                    }
+
+                    if !today.isEmpty {
+                        Text("Today")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        ForEach(today) { entry in
+                            HStack {
+                                VStack(alignment: .leading) {
+                                    Text(entry.displayName)
+                                        .font(.caption.bold())
+                                        .lineLimit(1)
+                                    Text("\(Fmt.mg(entry.estimatedMg)) mg · \(Fmt.time(entry.timestamp))")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Button {
+                                    model.mutate { $0.delete(id: entry.id) }
+                                } label: {
+                                    Image(systemName: "trash")
+                                        .font(.caption2)
+                                }
+                                .buttonStyle(.plain)
+                                .foregroundStyle(.red)
+                                .accessibilityLabel("Delete entry")
+                            }
+                        }
+                    }
+
+                    Text("Weight, target range and saved products come from the iPhone app.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal)
+            }
+            .navigationTitle("NicoTrack")
+        }
+    }
+}
+
+struct LevelSummaryView: View {
+    let data: AppData
+    let now: Date
+
+    var body: some View {
+        let doses = data.activeDoses(now: now)
+        let profile = data.settings.profile
+        let level = BloodModel.nicotineLevel(doses, at: now, profile: profile)
+        let floor = data.settings.zoneFloor
+
+        return VStack(spacing: 2) {
+            Text(Fmt.level(level))
+                .font(.system(size: 40, weight: .bold, design: .rounded))
+                .foregroundStyle(.teal)
+            Text("ng/mL in blood (est.)")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            if data.settings.hasZone {
+                if level > data.settings.zoneCeiling {
+                    Text("Above ceiling — hold off")
+                        .font(.caption2.bold())
+                        .foregroundStyle(.red)
+                } else if level < floor {
+                    Text("Below target range")
+                        .font(.caption2.bold())
+                        .foregroundStyle(.orange)
+                } else {
+                    Text("In target range")
+                        .font(.caption2.bold())
+                        .foregroundStyle(.teal)
+                }
+            }
+            if floor > 0, level >= floor, let drop = BloodModel.dropsBelow(doses, floor: floor, from: now, profile: profile) {
+                Text("Below \(Fmt.mg(floor)) at \(Fmt.time(drop))")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            } else if level >= 1, let clear = BloodModel.dropsBelow(doses, floor: 1, from: now, profile: profile) {
+                Text("Below 1 at \(Fmt.time(clear))")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+}
