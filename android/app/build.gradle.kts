@@ -36,6 +36,9 @@ android {
         compose = true
     }
 
+    // Phone–watch sync code shared with the wear module.
+    sourceSets["main"].kotlin.srcDir("../shared/src")
+
     lint {
         abortOnError = false
     }
@@ -55,6 +58,7 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.glance:glance-appwidget:1.1.1")
+    implementation("com.google.android.gms:play-services-wearable:18.2.0")
 
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")

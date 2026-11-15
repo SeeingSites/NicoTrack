@@ -27,7 +27,7 @@ jobs:
         run: swift test
 
   app:
-    name: iPhone app, widget and watch build with UI tests
+    name: iPhone and Apple Watch builds with UI tests
     runs-on: macos-15
     timeout-minutes: 45
     steps:
@@ -52,6 +52,17 @@ jobs:
             -resultBundlePath build/NicoTrack.xcresult > build/xcodebuild.log 2>&1 || status=$?
           grep -E "error:|Test Case|Test Suite|NICOTRACK_|\*\* (BUILD|TEST)|XCTAssert|Executed" build/xcodebuild.log | tail -n 200 || true
           exit $status
+      - name: Build and run Apple Watch UI tests
+        working-directory: apple
+        run: |
+          WATCH=$(xcrun simctl list devices available | grep -m1 'Apple Watch' | grep -oE '[0-9A-F-]{36}')
+          echo "Using watch simulator $WATCH"
+          status=0
+          xcodebuild test -project NicoTrack.xcodeproj -scheme NicoTrackWatch \
+            -destination "platform=watchOS Simulator,id=$WATCH" \
+            -resultBundlePath build/NicoTrackWatch.xcresult > build/xcodebuild-watch.log 2>&1 || status=$?
+          grep -E "error:|Test Case|Test Suite|NICOTRACK_|\*\* (BUILD|TEST)|XCTAssert|Executed" build/xcodebuild-watch.log | tail -n 200 || true
+          exit $status
       - name: Export screenshots
         if: always()
         working-directory: apple
@@ -62,5 +73,6 @@ jobs:
           name: ios-build-output
           path: |
             apple/build/xcodebuild.log
+            apple/build/xcodebuild-watch.log
             apple/build/screenshots
           retention-days: 7

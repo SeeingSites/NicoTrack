@@ -26,7 +26,7 @@ A simple, private nicotine tracker that estimates how much nicotine is in your b
 - All data stored locally in your browser (localStorage) — nothing leaves your device
 - Mobile-friendly, works offline, and installable as a Progressive Web App
 - Native iPhone app with widgets, Siri shortcuts and scheduled notifications, plus a synced Apple Watch app (see `apple/`)
-- Native Android app with scheduled alerts and a home-screen widget (see `android/`)
+- Native Android app with scheduled alerts and a home-screen widget, plus a synced Wear OS watch app (see `android/`)
 
 ## Web / PWA (primary app)
 Serve the `web/` folder with any static web server, for example:
@@ -82,4 +82,4 @@ See `android/README.md` for the Android app and how to build it.
   - `app.js` — user interface
 - `tests/` — unit tests for `core.js` and the browser smoke test
 - `apple/` — native iPhone app, widgets and Apple Watch app, with the shared Swift core
-- `android/` — native Android app and widget, with the shared Kotlin core
+- `android/` — native Android app, widget and Wear OS app, with the shared Kotlin core

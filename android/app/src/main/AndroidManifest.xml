@@ -31,6 +31,14 @@
             </intent-filter>
         </receiver>
 
+        <!-- Receives data published by the Wear OS app. -->
+        <service android:name=".PhoneSyncService" android:exported="true">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.DATA_CHANGED" />
+                <data android:host="*" android:pathPrefix="/nicotrack" android:scheme="wear" />
+            </intent-filter>
+        </service>
+
         <receiver android:name=".LevelWidgetReceiver" android:exported="true" android:label="Nicotine level">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />

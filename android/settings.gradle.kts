@@ -26,4 +26,5 @@ include(":core")
 // the shared model and its tests on a machine without it.
 if (System.getenv("NICOTRACK_CORE_ONLY") == null) {
     include(":app")
+    include(":wear")
 }

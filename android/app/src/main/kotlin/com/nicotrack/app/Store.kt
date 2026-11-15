@@ -10,6 +10,7 @@ import com.nicotrack.core.Sync
 import com.nicotrack.core.loggingDose
 import com.nicotrack.core.normalized
 import com.nicotrack.core.withSettings
+import com.nicotrack.sync.DataLayer
 import java.io.File
 import java.time.Instant
 import java.time.ZoneId
@@ -53,7 +54,25 @@ object Store {
         appContext?.let { context ->
             AlertScheduler.reschedule(context, next)
             LevelWidget.refresh(context)
+            DataLayer.send(context, next)
         }
+    }
+
+    /** Merge data published by the watch app. */
+    @Synchronized
+    fun receive(remote: AppData) {
+        val target = file ?: return
+        val merged = Sync.merge(state.value, remote)
+        if (merged != state.value) {
+            state.value = merged
+            Persistence.save(merged, target)
+            appContext?.let { context ->
+                AlertScheduler.reschedule(context, merged)
+                LevelWidget.refresh(context)
+            }
+        }
+        // Publish anything the watch is missing.
+        if (DataLayer.slice(merged) != remote) appContext?.let { DataLayer.send(it, merged) }
     }
 
     fun updateSettings(change: (Settings) -> Settings) =
@@ -70,6 +89,7 @@ object Store {
         appContext?.let { context ->
             AlertScheduler.reschedule(context, next)
             LevelWidget.refresh(context)
+            DataLayer.send(context, next)
         }
     }
 
