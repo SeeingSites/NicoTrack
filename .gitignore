@@ -6,3 +6,7 @@ node_modules/
 apple/build/
 apple/**/Info.plist
 apple/**/*.entitlements
+android/.gradle/
+android/**/build/
+android/local.properties
+.kotlin/
