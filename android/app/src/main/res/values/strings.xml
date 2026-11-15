@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">NicoTrack</string>
+    <string name="widget_description">Your estimated blood nicotine level, and when it will drop.</string>
+</resources>

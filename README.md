@@ -1,6 +1,6 @@
 # NicoTrack
 
-A simple, private nicotine tracker that estimates how much nicotine is in your blood. It comes as a browser app and as native iPhone and Apple Watch apps that share the same model and backup format.
+A simple, private nicotine tracker that estimates how much nicotine is in your blood. It comes as a browser app and as native iPhone, Apple Watch and Android apps that share the same model and backup format.
 
 ## Features
 - Estimated blood nicotine level (ng/mL) right now, with a curve of the last 12, 24 or 48 hours and a projection
@@ -26,6 +26,7 @@ A simple, private nicotine tracker that estimates how much nicotine is in your b
 - All data stored locally in your browser (localStorage) — nothing leaves your device
 - Mobile-friendly, works offline, and installable as a Progressive Web App
 - Native iPhone app with widgets, Siri shortcuts and scheduled notifications, plus a synced Apple Watch app (see `apple/`)
+- Native Android app with scheduled alerts and a home-screen widget (see `android/`)
 
 ## Web / PWA (primary app)
 Serve the `web/` folder with any static web server, for example:
@@ -72,9 +73,13 @@ There is no build step. Chart.js is vendored in `web/vendor/` so the app works o
 ## iPhone and Apple Watch
 See `apple/README.md` for the native apps and how to open them in Xcode.
 
+## Android
+See `android/README.md` for the Android app and how to build it.
+
 ## Project structure
 - `web/` — full browser app (HTML/CSS/JS + PWA)
   - `core.js` — blood-level model, estimates, streaks, CSV
   - `app.js` — user interface
 - `tests/` — unit tests for `core.js` and the browser smoke test
 - `apple/` — native iPhone app, widgets and Apple Watch app, with the shared Swift core
+- `android/` — native Android app and widget, with the shared Kotlin core
