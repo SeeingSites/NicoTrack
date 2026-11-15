@@ -62,9 +62,12 @@ final class NicoTrackUITests: XCTestCase {
 
         app.tabBars.buttons["Stats"].tap()
         XCTAssertTrue(app.navigationBars["Stats"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Average daily peak")).firstMatch
-            .waitForExistence(timeout: 10))
         screenshot(app, "stats")
+        // The insights are below the charts and only load once scrolled into view.
+        let insight = element(app, containing: "Average daily peak")
+        for _ in 0..<8 where !insight.exists { app.swipeUp() }
+        XCTAssertTrue(insight.waitForExistence(timeout: 5))
+        screenshot(app, "stats-insights")
 
         app.tabBars.buttons["Settings"].tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
