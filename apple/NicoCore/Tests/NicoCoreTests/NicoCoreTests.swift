@@ -201,14 +201,19 @@ final class NicoCoreTests: XCTestCase {
         var data = AppData()
         XCTAssertNil(data.sleepForecast(now: t0, calendar: utc))
         data.settings.bedtime = "22:00"
-        data.settings.sleepLimit = 0.5
+        data.settings.sleepLimit = 1
         data.logDose(type: .pouch, at: t0.addingTimeInterval(-hour))
         let f = data.sleepForecast(now: t0, calendar: utc)!
         XCTAssertEqual(f.bedtime, t0.addingTimeInterval(10 * hour))
         XCTAssertTrue(f.underLimit)
         XCTAssertEqual(f.doseName, "Pouch")
-        let before = f.bedtime.timeIntervalSince(f.latestDose!) / hour
-        XCTAssertTrue(before > 7 && before < 9.6, "\(before) h before bed")
+        // The earlier pouch leaves ~0.25 ng/mL at bedtime, so another must add under 0.75.
+        guard let latest = f.latestDose else { return XCTFail("expected a latest dose time") }
+        let before = f.bedtime.timeIntervalSince(latest) / hour
+        XCTAssertTrue(before > 7 && before < 9, "\(before) h before bed")
+        // With a tighter limit there is no time left for another dose.
+        data.settings.sleepLimit = 0.5
+        XCTAssertNil(data.sleepForecast(now: t0, calendar: utc)!.latestDose)
         data.settings.sleepLimit = 0.01
         XCTAssertFalse(data.sleepForecast(now: t0, calendar: utc)!.underLimit)
     }
