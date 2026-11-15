@@ -195,6 +195,24 @@ final class NicoCoreTests: XCTestCase {
         XCTAssertNil(s.nextBedtime(after: t0, calendar: utc))
     }
 
+    func testSleepForecast() {
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(identifier: "UTC")!
+        var data = AppData()
+        XCTAssertNil(data.sleepForecast(now: t0, calendar: utc))
+        data.settings.bedtime = "22:00"
+        data.settings.sleepLimit = 0.5
+        data.logDose(type: .pouch, at: t0.addingTimeInterval(-hour))
+        let f = data.sleepForecast(now: t0, calendar: utc)!
+        XCTAssertEqual(f.bedtime, t0.addingTimeInterval(10 * hour))
+        XCTAssertTrue(f.underLimit)
+        XCTAssertEqual(f.doseName, "Pouch")
+        let before = f.bedtime.timeIntervalSince(f.latestDose!) / hour
+        XCTAssertTrue(before > 7 && before < 9.6, "\(before) h before bed")
+        data.settings.sleepLimit = 0.01
+        XCTAssertFalse(data.sleepForecast(now: t0, calendar: utc)!.underLimit)
+    }
+
     // MARK: Data
 
     func testLoggingHelpers() {
@@ -284,7 +302,7 @@ final class NicoCoreTests: XCTestCase {
         var edited = shared
         edited.estimatedMg = 9
         watch.update(edited, now: t0.addingTimeInterval(3 * hour))
-        watch.settings.zoneMin = 99 // not marked as modified later, so it must not win
+        watch.settings.zoneMin = 1 // same timestamp as the phone's settings: the tie-break keeps 5
 
         let merged = Sync.merge(phone, watch)
         XCTAssertEqual(Set(merged.logs.map { $0.id }), [old.id, shared.id, fresh.id])
@@ -297,8 +315,11 @@ final class NicoCoreTests: XCTestCase {
         XCTAssertEqual(Sync.merge(watch, phone).slice(days: 14, now: t0.addingTimeInterval(hour)).logs,
                        merged.slice(days: 14, now: t0.addingTimeInterval(hour)).logs)
 
+        // Conflicting settings with no clear winner still converge to one value.
+        XCTAssertEqual(Sync.merge(phone, watch).settings, Sync.merge(watch, phone).settings)
+
         // Newer settings win.
         watch.settingsModified = t0.addingTimeInterval(hour)
-        XCTAssertEqual(Sync.merge(phone, watch).settings.zoneMin, 99)
+        XCTAssertEqual(Sync.merge(phone, watch).settings.zoneMin, 1)
     }
 }

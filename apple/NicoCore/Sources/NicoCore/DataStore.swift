@@ -78,7 +78,7 @@ extension AppData {
     public mutating func normalize() {
         logs.sort { ($0.timestamp, $0.id) < ($1.timestamp, $1.id) }
         deletedIDs = Array(Set(deletedIDs)).sorted()
-        if deletedIDs.count > 2000 { deletedIDs = Array(deletedIDs.suffix(2000)) }
+        if deletedIDs.count > 500 { deletedIDs = Array(deletedIDs.suffix(500)) }
     }
 
     /// A copy holding only recent entries, for sending to the watch.
@@ -103,19 +103,65 @@ public enum Sync {
             if let existing = byID[entry.id] {
                 let a = existing.modified ?? existing.timestamp
                 let b = entry.modified ?? entry.timestamp
-                if b > a { byID[entry.id] = entry }
+                // Ties are broken the same way on every device so merging converges.
+                if b > a || (b == a && entry != existing && tieBreak(entry) > tieBreak(existing)) {
+                    byID[entry.id] = entry
+                }
             } else {
                 byID[entry.id] = entry
             }
         }
         result.logs = byID.values.filter { !deleted.contains($0.id) }
         result.deletedIDs = Array(deleted)
-        if (remote.settingsModified ?? .distantPast) > (local.settingsModified ?? .distantPast) {
+        let localStamp = local.settingsModified ?? .distantPast
+        let remoteStamp = remote.settingsModified ?? .distantPast
+        if remoteStamp > localStamp
+            || (remoteStamp == localStamp && remote.settings != local.settings
+                && tieBreak(remote.settings) > tieBreak(local.settings)) {
             result.settings = remote.settings
             result.settingsModified = remote.settingsModified
         }
         result.normalize()
         return result
+    }
+}
+
+func tieBreak<T: Encodable>(_ value: T) -> String {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.sortedKeys]
+    return (try? encoder.encode(value)).map { String(decoding: $0, as: UTF8.self) } ?? ""
+}
+
+/// What the level will be at bedtime, and the latest time for another usual dose.
+public struct SleepForecast: Sendable {
+    public var bedtime: Date
+    public var levelAtBedtime: Double
+    public var limit: Double?
+    /// Name and size of the dose used for the "latest time" estimate.
+    public var doseName: String
+    public var doseMg: Double
+    /// Latest time for another usual dose that stays under the limit; nil if none fits.
+    public var latestDose: Date?
+    public var underLimit: Bool { limit.map { levelAtBedtime < $0 } ?? true }
+}
+
+extension AppData {
+    public func sleepForecast(now: Date = Date(), calendar: Calendar = .current) -> SleepForecast? {
+        guard let bed = settings.nextBedtime(after: now, calendar: calendar) else { return nil }
+        let doses = activeDoses(now: now)
+        let profile = settings.profile
+        let atBed = BloodModel.nicotineLevel(doses, at: bed, profile: profile)
+        // The most recent non-patch entry stands in for the "usual dose".
+        let usual = logs.filter { !$0.type.isPatch && $0.estimatedMg > 0 }.max { $0.timestamp < $1.timestamp }
+        let type = usual?.type ?? .cigarette
+        let mg = usual?.estimatedMg ?? ProductType.cigarette.info.estPerUnit
+        var forecast = SleepForecast(bedtime: bed, levelAtBedtime: atBed, limit: settings.sleepLimit,
+                                     doseName: usual?.displayName ?? type.label, doseMg: mg, latestDose: nil)
+        if let limit = settings.sleepLimit, limit > 0, atBed < limit {
+            forecast.latestDose = BloodModel.latestDoseTime(doses, type: type, mg: mg, now: now, bedtime: bed,
+                                                            limit: limit, profile: profile)
+        }
+        return forecast
     }
 }
 

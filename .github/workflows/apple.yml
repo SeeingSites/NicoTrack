@@ -25,3 +25,42 @@ jobs:
       - name: Unit tests
         working-directory: apple/NicoCore
         run: swift test
+
+  app:
+    name: iPhone app, widget and watch build with UI tests
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - name: Generate Xcode project
+        working-directory: apple
+        run: xcodegen
+      - name: Pick a simulator
+        run: |
+          xcodebuild -version
+          DEVICE=$(xcrun simctl list devices available | grep -oE 'iPhone [0-9]+( Pro)?' | head -1)
+          echo "Using $DEVICE"
+          echo "DEVICE=$DEVICE" >> "$GITHUB_ENV"
+      - name: Build and run UI tests
+        working-directory: apple
+        run: |
+          mkdir -p build
+          status=0
+          xcodebuild test -project NicoTrack.xcodeproj -scheme NicoTrack \
+            -destination "platform=iOS Simulator,name=$DEVICE" \
+            -resultBundlePath build/NicoTrack.xcresult > build/xcodebuild.log 2>&1 || status=$?
+          grep -E "error:|Test Case|Test Suite|NICOTRACK_|\*\* (BUILD|TEST)|XCTAssert|Executed" build/xcodebuild.log | tail -n 200 || true
+          exit $status
+      - name: Export screenshots
+        if: always()
+        working-directory: apple
+        run: xcrun xcresulttool export attachments --path build/NicoTrack.xcresult --output-path build/screenshots || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-build-output
+          path: |
+            apple/build/xcodebuild.log
+            apple/build/screenshots
+          retention-days: 7
