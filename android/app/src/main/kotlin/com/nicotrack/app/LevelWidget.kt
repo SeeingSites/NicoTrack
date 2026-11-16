@@ -29,6 +29,7 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.nicotrack.core.AppData
 import com.nicotrack.core.BloodModel
+import com.nicotrack.core.Trend
 import com.nicotrack.core.activeDoses
 import com.nicotrack.core.lastEntry
 import com.nicotrack.core.repeatingLast
@@ -43,12 +44,19 @@ data class WidgetState(
     val warning: Boolean,
     val next: String?,
     val lastDose: String?,
+    val trend: Trend,
 ) {
     companion object {
         fun from(data: AppData, now: Long): WidgetState {
             val doses = data.activeDoses(now)
             val profile = data.settings.profile
             val level = BloodModel.nicotineLevel(doses, now, profile)
+            val soon = BloodModel.nicotineLevel(doses, now + 5 * 60_000L, profile)
+            val trend = when {
+                soon - level > 0.05 -> Trend.RISING
+                level - soon > 0.05 -> Trend.FALLING
+                else -> Trend.STEADY
+            }
             val floor = data.settings.zoneFloor
             var status: String? = null
             var warning = false
@@ -65,7 +73,7 @@ data class WidgetState(
             } else if (level >= 1) {
                 BloodModel.dropsBelow(doses, 1.0, now, profile)?.let { next = "Below 1 at ${Fmt.time(it)}" }
             }
-            return WidgetState(level, status, warning, next, data.lastEntry?.displayName)
+            return WidgetState(level, status, warning, next, data.lastEntry?.displayName, trend)
         }
     }
 }
@@ -91,6 +99,14 @@ class LevelWidget : GlanceAppWidget() {
             Text(
                 "${Fmt.level(state.level)} ng/mL",
                 style = TextStyle(color = ColorProvider(Color(0xFF0F766E)), fontSize = 22.sp, fontWeight = FontWeight.Bold),
+            )
+            Text(
+                when (state.trend) {
+                    Trend.RISING -> "Rising"
+                    Trend.FALLING -> "Falling"
+                    Trend.STEADY -> "Steady"
+                },
+                style = TextStyle(color = muted, fontSize = 12.sp),
             )
             if (state.status != null) {
                 Text(

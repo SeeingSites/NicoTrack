@@ -24,6 +24,7 @@ Native SwiftUI apps that estimate your blood nicotine level from logged doses, u
 - Notifications scheduled ahead of time, so they arrive when the app is closed
 - Siri and Shortcuts: "Log my last dose in NicoTrack", "What is my level in NicoTrack"
 - Apple Watch app that syncs recent entries, settings and saved products with the iPhone
+- CSV import and export of log entries, in the same format as the web app. Settings and saved products stay in the JSON backup
 - Backups in the same JSON format as the web app, so data moves in either direction
 
 ## Running it
@@ -45,4 +46,3 @@ The UI tests run from Xcode (Product > Test) or in CI on a simulator.
 ## Not included
 - iCloud sync between several iPhones or iPads. Use backup and restore to move data.
 - Live Activities.
-- CSV import and export (the web app has these; backups cover moving data).

@@ -162,6 +162,13 @@ private fun LevelSummary(data: AppData, now: Long) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
         Text(level(current), fontSize = 36.sp, fontWeight = FontWeight.Bold, color = Teal, modifier = Modifier.testTag("levelValue"))
         Text("ng/mL in blood (est.)", style = MaterialTheme.typography.caption2)
+        val soon = BloodModel.nicotineLevel(doses, now + 5 * 60_000L, profile)
+        val trend = when {
+            soon - current > 0.05 -> "Rising"
+            current - soon > 0.05 -> "Falling"
+            else -> "Steady"
+        }
+        Text(trend, style = MaterialTheme.typography.caption2)
         if (data.settings.hasZone) {
             val (text, color) = when {
                 current > data.settings.zoneCeiling -> "Above ceiling — hold off" to Red

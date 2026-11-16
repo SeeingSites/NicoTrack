@@ -327,4 +327,56 @@ final class NicoCoreTests: XCTestCase {
         watch.settingsModified = t0.addingTimeInterval(hour)
         XCTAssertEqual(Sync.merge(phone, watch).settings.zoneMin, 1)
     }
+
+    func testCSVRoundTripOldFormatAndMerge() throws {
+        let pouchTime = try XCTUnwrap(ISODate.date(from: "2026-03-10T12:00:00.000Z"))
+        let patchTime = try XCTUnwrap(ISODate.date(from: "2026-03-10T08:00:00.000Z"))
+        let pouch = LogEntry(id: "abc1", type: .pouch, label: "Zyn, \"Cool Mint\" 6", quantity: 2, strength: 6,
+                              estimatedMg: 5.4, durationH: nil, cost: 0.5, craving: 7, mood: "stressed",
+                              notes: "after \"lunch\", felt\nok", timestamp: pouchTime)
+        let patch = LogEntry(id: "abc2", type: .patch, label: "", quantity: 1, strength: 21,
+                              estimatedMg: 21, durationH: 16, cost: nil, craving: nil, mood: "", notes: "",
+                              timestamp: patchTime)
+        let back = CSV.importLogs(CSV.export([pouch, patch]))
+        XCTAssertTrue(back.recognized)
+        XCTAssertEqual(back.entries, [pouch, patch])
+
+        let old = """
+        timestamp,type,quantity,strength_mg,estimated_mg,craving,mood,notes
+        2026-03-10T12:00:00.000Z,cigarette,1,,1.2,5,calm,"hi, there"
+        not-a-date,cigarette,1,,1.2,5,,""
+        2026-03-11T12:00:00.000Z,<script>,2,,,99,,""
+        """
+        let rows = CSV.importLogs(old)
+        XCTAssertTrue(rows.recognized)
+        XCTAssertEqual(rows.entries.count, 2)
+        XCTAssertEqual(rows.entries[0].notes, "hi, there")
+        XCTAssertEqual(rows.entries[1].type, .other)
+        XCTAssertEqual(rows.entries[1].estimatedMg, 2)
+        XCTAssertEqual(rows.entries[1].craving, 10)
+        XCTAssertTrue(rows.entries[1].id.range(of: "^[a-z0-9]+$", options: .regularExpression) != nil)
+        XCTAssertFalse(CSV.importLogs("nonsense").recognized)
+        let padded = CSV.importLogs("\n,,,\n" + old)
+        XCTAssertTrue(padded.recognized)
+        XCTAssertEqual(padded.entries.count, 2)
+        let halves = CSV.importLogs("""
+        timestamp,type,craving
+        2026-03-12T12:00:00.000Z,pouch,2.5
+        2026-03-12T13:00:00.000Z,pouch,4.5
+        """)
+        XCTAssertEqual(halves.entries.map { $0.craving }, [3, 5] as [Int?])
+
+        var data = AppData(logs: [LogEntry(id: "a", type: .gum, quantity: 1, estimatedMg: 1.2, timestamp: pouchTime)],
+                            deletedIDs: ["gone", "b", "c"])
+        data.settings.zoneMin = 5
+        let merged = CSV.merge(data, [
+            LogEntry(id: "a", type: .gum, quantity: 1, estimatedMg: 1.2, timestamp: patchTime),
+            LogEntry(id: "b", type: .gum, quantity: 1, estimatedMg: 1.2, timestamp: pouchTime),
+            LogEntry(id: "c", type: .gum, quantity: 1, estimatedMg: 1.2, timestamp: patchTime)
+        ])
+        XCTAssertEqual(merged.added, 1)
+        XCTAssertEqual(merged.data.logs.map { $0.id }, ["a", "c"])
+        XCTAssertEqual(merged.data.settings.zoneMin, 5)
+        XCTAssertEqual(merged.data.deletedIDs, ["gone", "b"])
+    }
 }

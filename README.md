@@ -18,7 +18,7 @@ A simple, private nicotine tracker that estimates how much nicotine is in your b
 - Rough estimated absorbed nicotine (mg) per entry, using labelled strength where it helps
 - Craving intensity, mood, and notes; entries can be edited or deleted
 - Today dashboard with totals and optional daily goal progress
-- History with filters, CSV export and import, and a full JSON backup that includes settings
+- History with filters, CSV export and import, and a full JSON backup that includes settings. The iPhone and Android apps import and export that same CSV from Settings
 - Light and dark mode, following your device
 - Charts: 30-day daily peak level, daily absorbed dose, and product type breakdown
 - Printable report (save as PDF from the print dialog)
@@ -75,6 +75,20 @@ See `apple/README.md` for the native apps and how to open them in Xcode.
 
 ## Android
 See `android/README.md` for the Android app and how to build it.
+
+## Local model queue
+
+Do the first unchecked task and stop. Do not start the next one. Do not commit, push, or add a dependency. Do not search the repository. Read only the files named in that task. Change its box from `[ ]` to `[x]` only after the command in the task passes.
+
+These are one sitting each. They are not the work: iCloud sync, Live Activities, a Wear OS tile or complication, and sync between phones.
+
+For an Android command, set `JAVA_HOME` to `/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home` and run it from `android/`. The SDK is already installed.
+
+- [x] **Android widget trend.** In `android/app/src/main/kotlin/com/nicotrack/app/LevelWidget.kt`, show Rising, Falling, or Steady under the level. Use the rule in `BloodModel.summarize`: compare the level now with the level five minutes later, and call it rising or falling only when the difference is more than 0.05 ng/mL. Read that function in `android/core/src/main/kotlin/com/nicotrack/core/BloodModel.kt` and no other file. Check with `./gradlew :app:compileDebugKotlin`.
+- [x] **Wear trend.** In `LevelSummary` in `android/wear/src/main/kotlin/com/nicotrack/wear/WearActivity.kt`, show the same Rising, Falling, or Steady word under the ng/mL line. Use the same 0.05 rule. Read `BloodModel.summarize` and `LevelSummary` only. Check with `./gradlew :wear:compileDebugKotlin`.
+- [ ] **Apple Watch trend.** In `LevelSummaryView` in `apple/Watch/WatchApp.swift`, show the same word under the ng/mL line. Use `BloodModel.summarize` in `apple/NicoCore/Sources/NicoCore/BloodModel.swift`. Do not edit NicoCore. Check with `cd apple/NicoCore && swift test`.
+- [ ] **Browser smoke covers CSV.** In `tests/browser-smoke.js`, export the log to CSV and import that file back through the controls in `web/app.js` (`exportCSV` and `importCSV`). Assert the imported rows did not duplicate the seeded entries. Read those two functions and the smoke test only. Check with `npm run test:browser`.
+- [ ] **CSV button labels for tests.** Add accessibility identifier `exportCSV` and `importCSV` on the iPhone Settings buttons in `apple/App/SettingsView.swift`, and test tags of the same names on the Android buttons in `android/app/src/main/kotlin/com/nicotrack/app/SettingsScreen.kt`. In `testSeededScreens` in `apple/UITests/NicoTrackUITests.swift`, after opening Settings, assert both buttons exist. Do not run a simulator. Check with `cd apple/NicoCore && swift test` and `./gradlew :app:compileDebugKotlin`.
 
 ## Project structure
 - `web/` — full browser app (HTML/CSS/JS + PWA)

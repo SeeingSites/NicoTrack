@@ -20,6 +20,7 @@ A native Android app (Kotlin, Jetpack Compose) that estimates your blood nicotin
 - Alerts scheduled ahead of time, so they arrive when the app is closed
 - Home-screen widget with the current level and a "Log again" button
 - Wear OS app that syncs recent entries, settings and saved products with the phone
+- CSV import and export of log entries, in the same format as the web app. Settings and saved products stay in the JSON backup
 - Backups in the same JSON format as the web and iPhone apps
 
 ## Running it
@@ -45,4 +46,3 @@ Install the `wear` module on a Wear OS 3+ watch (`./gradlew :wear:installDebug` 
 ## Not included
 - Wear OS tile or complication.
 - Sync between phones. Use backup and restore to move data.
-- CSV import and export (the web app has these).

@@ -41,12 +41,15 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.nicotrack.core.AppData
 import com.nicotrack.core.BloodModel
+import com.nicotrack.core.CSV
 import com.nicotrack.core.CalibrationResult
 import com.nicotrack.core.Persistence
 import com.nicotrack.core.Preset
 import com.nicotrack.core.ProductType
 import com.nicotrack.core.Products
 import com.nicotrack.core.Sync
+import java.nio.ByteBuffer
+import java.nio.charset.CodingErrorAction
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -110,6 +113,44 @@ fun SettingsScreen(data: AppData, onProducts: () -> Unit) {
                 message = "Backup restored: ${Store.data.value.logs.size - before} new entries."
             } catch (e: Exception) {
                 message = "That is not a NicoTrack backup file."
+            }
+        }
+    }
+    val csvExporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        if (uri != null) {
+            try {
+                context.contentResolver.openOutputStream(uri)?.use {
+                    it.write(CSV.export(Store.data.value.logs).toByteArray(Charsets.UTF_8))
+                }
+                message = "CSV saved."
+            } catch (e: Exception) {
+                message = "Could not save the CSV."
+            }
+        }
+    }
+    val csvImporter = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            try {
+                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: ByteArray(0)
+                val text = Charsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(bytes))
+                    .toString()
+                val parsed = CSV.importLogs(text)
+                if (!parsed.recognized) {
+                    message = "That is not a NicoTrack CSV file."
+                    return@rememberLauncherForActivityResult
+                }
+                var added = 0
+                Store.mutate { current ->
+                    val merged = CSV.merge(current, parsed.entries)
+                    added = merged.second
+                    merged.first
+                }
+                message = "CSV imported: $added new entries."
+            } catch (e: Exception) {
+                message = "That is not a NicoTrack CSV file."
             }
         }
     }
@@ -239,10 +280,12 @@ fun SettingsScreen(data: AppData, onProducts: () -> Unit) {
 
         Section(
             "Data",
-            "Backups use the same file format as the NicoTrack web and iPhone apps, so data can move between them. Everything is stored on this device only.",
+            "Backups use the same file format as the NicoTrack web and iPhone apps, so data can move between them. CSV files contain log entries only, in the web app's CSV format. Everything is stored on this device only.",
         ) {
             OutlinedButton(onClick = { exporter.launch("nicotrack-backup.json") }) { Text("Export backup") }
             OutlinedButton(onClick = { importer.launch(arrayOf("application/json", "text/plain", "*/*")) }) { Text("Restore backup") }
+            OutlinedButton(onClick = { csvExporter.launch("nicotrack.csv") }) { Text("Export CSV") }
+            OutlinedButton(onClick = { csvImporter.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "*/*")) }) { Text("Import CSV") }
             LinkButton("Clear all data", MaterialTheme.colorScheme.error) { confirmClear = true }
         }
 
