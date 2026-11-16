@@ -95,6 +95,8 @@ function serve() {
       timestamp: new Date(now - h * H).toISOString()
     }, extra);
     [9, 7, 5.5, 4, 2.5, 1].forEach(h => logs.push(mk('cigarette', 1.2, h)));
+    // Just now, so today is over the 3 mg goal even when the older doses are yesterday.
+    logs.push(mk('cigarette', 0.5, 0));
     logs.push(mk('patch', 14, 30, { durationH: 24 }));
     for (let d = 2; d < 20; d++) logs.push(mk('vape', 1 + d % 4, d * 24));
     localStorage.setItem('nicotrack_logs_v1', JSON.stringify(logs));
