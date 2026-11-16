@@ -145,6 +145,40 @@
     }
   }
 
+  // Hand the same ahead-of-time alerts to the service worker so they can fire while
+  // the page is closed (mirror of the native AlarmManager / UNNotificationTrigger).
+  function publishScheduledAlerts() {
+    if (!('serviceWorker' in navigator) || location.protocol === 'file:') return;
+
+    const now = Date.now();
+    const doses = recentDoses(now);
+    const p = profile();
+    const level = C.nicotineLevel(doses, now, p);
+    const floor = num(settings.zoneMin);
+    const dropAt = floor !== null && floor > 0 ? C.dropsBelowAt(doses, now, floor, p) : null;
+    const latestMs = latestDoseInfo ? latestDoseInfo.latest : null;
+    const times = C.scheduledAlertTimes({
+      alerts: settings.alerts, nowMs: now, level, floor, dropAtMs: dropAt, latestMs
+    });
+
+    // Without granted permission, send an empty list to clear any stale schedule.
+    let alerts = [];
+    if ('Notification' in window && Notification.permission === 'granted') {
+      if (times.floorAt !== null) {
+        alerts.push({ tag: 'nicotrack-floor', title: 'Below your target range',
+          body: `Your estimated level has dropped under ${floor} ng/mL.`, at: times.floorAt });
+      }
+      if (times.cutoffAt !== null && latestDoseInfo) {
+        alerts.push({ tag: 'nicotrack-cutoff', title: 'Last-dose time for sleep',
+          body: `Latest time for another ${latestDoseInfo.name} is ${fmtTime(latestDoseInfo.latest)}`,
+          at: times.cutoffAt });
+      }
+    }
+    navigator.serviceWorker.ready
+      .then(reg => { if (reg.active) reg.active.postMessage({ type: 'schedule-alerts', alerts }); })
+      .catch(() => {});
+  }
+
   function escapeHtml(s) {
     return String(s).replace(/[&<>"']/g, c => (
       { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -569,6 +603,7 @@
     });
     renderBloodChart(doses, now, p);
     checkAlerts(s.now, now);
+    publishScheduledAlerts();
   }
 
   function renderZoneInfo(doses, now, p, level) {
@@ -913,7 +948,9 @@
     settings.showCotinine = $('showCotinine').checked;
     settings.alerts = $('alerts').checked;
     if (settings.alerts && 'Notification' in window && Notification.permission === 'default') {
-      Promise.resolve(Notification.requestPermission()).catch(() => {});
+      Promise.resolve(Notification.requestPermission())
+        .then(perm => { if (perm === 'granted') publishScheduledAlerts(); })
+        .catch(() => {});
     }
     saveSettingsStorage();
     renderAll();

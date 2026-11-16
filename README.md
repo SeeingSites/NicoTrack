@@ -12,7 +12,7 @@ A simple, private nicotine tracker that estimates how much nicotine is in your b
 - One-tap repeat of your last dose
 - Calibration against a blood cotinine lab result, to scale the estimates to your body
 - Dosing pattern: when in the day you dose, typical gap between doses, and your level when you redose
-- Optional alerts when you drop below your range or approach your last-dose time (while the app is open)
+- Optional alerts: the web app alerts while the page is open, and an installed Chromium app also schedules the floor drop and the last-dose alert for when the page is closed
 - Estimated cotinine, the longer-lived marker that lab tests measure (optional)
 - Quick daily logging for cigarettes, vapes, pouches, gum, patches, and other products
 - Rough estimated absorbed nicotine (mg) per entry, using labelled strength where it helps

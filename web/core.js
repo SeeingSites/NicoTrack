@@ -482,6 +482,33 @@
     return nowMs >= start && nowMs <= latestMs;
   }
 
+  // Ahead-of-time notification times, mirroring the native schedulers: the
+  // floor-drop alert and the last-dose alert (15 min before the latest time).
+  // Either is null when it should not be scheduled; titles/bodies are the caller's job.
+  function scheduledAlertTimes(input) {
+    const src = (input && typeof input === 'object') ? input : {};
+    const none = { floorAt: null, cutoffAt: null };
+    if (src.alerts !== true) return none;
+    const now = src.nowMs;
+    if (typeof now !== 'number' || !isFinite(now)) return none;
+    const minLead = typeof src.minLeadMs === 'number' && isFinite(src.minLeadMs) ? src.minLeadMs : 60000;
+    const isNum = v => typeof v === 'number' && isFinite(v);
+
+    let floorAt = null;
+    if (isNum(src.floor) && src.floor > 0 && isNum(src.level) && src.level >= src.floor
+        && isNum(src.dropAtMs) && src.dropAtMs - now >= minLead) {
+      floorAt = src.dropAtMs;
+    }
+
+    let cutoffAt = null;
+    if (isNum(src.latestMs)) {
+      const fire = src.latestMs - 15 * MIN;
+      if (fire - now >= minLead) cutoffAt = fire;
+    }
+
+    return { floorAt, cutoffAt };
+  }
+
   // Clamp a stored / imported settings blob to the same bounds the settings form uses.
   // A partial object fills missing keys with the defaults; anything else gives defaults only.
   function sanitizeSettings(input) {
@@ -520,6 +547,6 @@
     timeInRange, dropsBelowAt, peakBetween, makeDose, latestDoseTime, dailyPeaks,
     summarize, dayKey, startOfDay, totalsByDay, calculateStreak,
     toCSV, fromCSV, mergeLogs, newId,
-    weightKgFromDisplay, displayWeight, cutoffAlertDue, sanitizeSettings
+    weightKgFromDisplay, displayWeight, cutoffAlertDue, scheduledAlertTimes, sanitizeSettings
   };
 });

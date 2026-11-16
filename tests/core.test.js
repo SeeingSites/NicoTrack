@@ -281,6 +281,47 @@ test('cutoffAlertDue fires only inside the window ending at the latest dose time
   assert.equal(C.cutoffAlertDue(null, latest), false);               // no time set
 });
 
+test('scheduledAlertTimes mirrors the native ahead-of-time scheduling', () => {
+  const MIN = 60000;
+  // Missing / disabled input: nothing scheduled.
+  assert.deepEqual(C.scheduledAlertTimes({}), { floorAt: null, cutoffAt: null });
+  assert.deepEqual(C.scheduledAlertTimes({ alerts: false, nowMs: 0, level: 10, floor: 5,
+    dropAtMs: 120000, latestMs: 20 * MIN }), { floorAt: null, cutoffAt: null });
+
+  // On: the floor-drop alert, plus the last-dose alert 15 min before its time.
+  const on = C.scheduledAlertTimes({ alerts: true, nowMs: 0, level: 10, floor: 5,
+    dropAtMs: 120000, latestMs: 30 * MIN });
+  assert.deepEqual(on, { floorAt: 120000, cutoffAt: 15 * MIN });
+
+  // Already under the floor: no floor alert, but the last-dose alert still applies.
+  const under = C.scheduledAlertTimes({ alerts: true, nowMs: 0, level: 4, floor: 5,
+    dropAtMs: 120000, latestMs: 30 * MIN });
+  assert.equal(under.floorAt, null);
+  assert.equal(under.cutoffAt, 15 * MIN);
+
+  // Too soon to schedule the drop (less than the 60 s lead time).
+  const tooSoon = C.scheduledAlertTimes({ alerts: true, nowMs: 0, level: 10, floor: 5,
+    dropAtMs: 30000, latestMs: 30 * MIN });
+  assert.equal(tooSoon.floorAt, null);
+  assert.equal(tooSoon.cutoffAt, 15 * MIN);
+
+  // Exactly the lead time away is scheduled.
+  assert.equal(C.scheduledAlertTimes({ alerts: true, nowMs: 0, level: 10, floor: 5,
+    dropAtMs: 60000, latestMs: 30 * MIN }).floorAt, 60000);
+
+  // Last-dose fire times, independent of the floor.
+  assert.equal(C.scheduledAlertTimes({ alerts: true, nowMs: 0, level: 4, floor: 5,
+    dropAtMs: 60000, latestMs: 20 * MIN }).cutoffAt, 5 * MIN);
+  assert.equal(C.scheduledAlertTimes({ alerts: true, nowMs: 0, level: 4, floor: 5,
+    dropAtMs: 60000, latestMs: 10 * MIN }).cutoffAt, null);
+  assert.equal(C.scheduledAlertTimes({ alerts: true, nowMs: 0, level: 4, floor: 5,
+    dropAtMs: 60000, latestMs: 16 * MIN }).cutoffAt, 60000);
+
+  // Non-finite now: nothing scheduled.
+  assert.deepEqual(C.scheduledAlertTimes({ alerts: true, nowMs: NaN, level: 10, floor: 5,
+    dropAtMs: 120000, latestMs: 20 * MIN }), { floorAt: null, cutoffAt: null });
+});
+
 test('sanitizeSettings keeps a valid object, fixes bad values, and defaults on null', () => {
   const full = {
     dailyGoal: 30, trackStreak: true, weightKg: 80, weightUnit: 'lb', halfLifeH: 2,
