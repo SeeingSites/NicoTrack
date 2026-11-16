@@ -49,7 +49,6 @@ import com.nicotrack.core.ProductType
 import com.nicotrack.core.Products
 import com.nicotrack.core.Sync
 import java.nio.ByteBuffer
-import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -131,25 +130,28 @@ fun SettingsScreen(data: AppData, onProducts: () -> Unit) {
     }
     val csvImporter = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
-            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: ByteArray(0)
-            val text = try {
-                Charsets.UTF_8.newDecoder()
+            try {
+                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: ByteArray(0)
+                val text = Charsets.UTF_8.newDecoder()
                     .onMalformedInput(CodingErrorAction.REPORT)
                     .onUnmappableCharacter(CodingErrorAction.REPORT)
                     .decode(ByteBuffer.wrap(bytes))
                     .toString()
-            } catch (e: CharacterCodingException) {
+                val parsed = CSV.importLogs(text)
+                if (!parsed.recognized) {
+                    message = "That is not a NicoTrack CSV file."
+                    return@rememberLauncherForActivityResult
+                }
+                var added = 0
+                Store.mutate { current ->
+                    val merged = CSV.merge(current, parsed.entries)
+                    added = merged.second
+                    merged.first
+                }
+                message = "CSV imported: $added new entries."
+            } catch (e: Exception) {
                 message = "That is not a NicoTrack CSV file."
-                return@rememberLauncherForActivityResult
             }
-            val parsed = CSV.importLogs(text)
-            if (!parsed.recognized) {
-                message = "That is not a NicoTrack CSV file."
-                return@rememberLauncherForActivityResult
-            }
-            val before = Store.data.value.logs.size
-            Store.mutate { current -> CSV.merge(current, parsed.entries).first }
-            message = "CSV imported: ${Store.data.value.logs.size - before} new entries."
         }
     }
 

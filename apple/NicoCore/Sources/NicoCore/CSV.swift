@@ -18,59 +18,34 @@ public enum CSV {
 
         for entry in logs {
             var cells: [String] = []
-
-            // id
             cells.append(quoteIfNeeded(entry.id))
-
-            // timestamp
             cells.append(quoteIfNeeded(ISODate.string(from: entry.timestamp)))
-
-            // type
             cells.append(quoteIfNeeded(entry.type.rawValue))
-
-            // label
             cells.append(quoteIfNeeded(entry.label))
-
-            // quantity
             cells.append(quoteIfNeeded(formatNumber(entry.quantity)))
-
-            // strength_mg
             if let strength = entry.strength {
                 cells.append(quoteIfNeeded(formatNumber(strength)))
             } else {
                 cells.append("")
             }
-
-            // estimated_mg
             cells.append(quoteIfNeeded(formatNumber(entry.estimatedMg)))
-
-            // duration_h
             if let duration = entry.durationH {
                 cells.append(quoteIfNeeded(formatNumber(duration)))
             } else {
                 cells.append("")
             }
-
-            // cost
             if let cost = entry.cost {
                 cells.append(quoteIfNeeded(formatNumber(cost)))
             } else {
                 cells.append("")
             }
-
-            // craving
             if let craving = entry.craving {
                 cells.append(quoteIfNeeded(String(craving)))
             } else {
                 cells.append("")
             }
-
-            // mood
             cells.append(quoteIfNeeded(entry.mood))
-
-            // notes
             cells.append(quoteIfNeeded(entry.notes))
-
             rows.append(cells.joined(separator: ","))
         }
 
@@ -82,27 +57,24 @@ public enum CSV {
     public static func importLogs(_ text: String) -> CSVImport {
         var input = text
 
-        // Strip one leading U+FEFF
+        // One leading U+FEFF is a byte-order mark, not a cell.
         if input.hasPrefix("\u{FEFF}") {
             input = String(input.dropFirst())
         }
 
-        // Parse rows
         let rows = parseRows(input)
 
-        // Find header row (first non-empty row)
+        // The header is the first non-empty row. Blank rows carry no entries.
         guard let headerRow = rows.first(where: { !$0.allSatisfy { $0.isEmpty } }) else {
             return CSVImport(recognized: false, entries: [])
         }
 
-        // Check for timestamp and type columns
         let headerCells = headerRow.map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
 
         guard headerCells.contains("timestamp"), headerCells.contains("type") else {
             return CSVImport(recognized: false, entries: [])
         }
 
-        // Map column indices
         let columnMap: [String: Int] = {
             var map: [String: Int] = [:]
             for (i, cell) in headerCells.enumerated() {
@@ -113,18 +85,15 @@ public enum CSV {
             return map
         }()
 
-        // The header is the first non-empty row. Blank rows carry no entries.
         let dataRows = rows.drop { $0.allSatisfy { $0.isEmpty } }.dropFirst()
 
         var entries: [LogEntry] = []
 
         for row in dataRows {
-            // Skip rows where all cells are empty
             if row.allSatisfy({ $0.isEmpty }) {
                 continue
             }
 
-            // Get cell values
             let idCell = cellAt(row, "id", in: columnMap)
             let timestampCell = cellAt(row, "timestamp", in: columnMap)
             let typeCell = cellAt(row, "type", in: columnMap)
@@ -138,15 +107,13 @@ public enum CSV {
             let moodCell = cellAt(row, "mood", in: columnMap)
             let notesCell = cellAt(row, "notes", in: columnMap)
 
-            // Parse timestamp
             guard let timestamp = ISODate.date(from: timestampCell) else {
                 continue
             }
 
-            // Parse type
             let type = ProductType(rawValue: typeCell) ?? .other
 
-            // Parse quantity
+            // A blank or zero quantity is one dose. Negative quantities are kept.
             let quantity: Double
             if quantityCell.isEmpty {
                 quantity = 1
@@ -156,7 +123,6 @@ public enum CSV {
                 quantity = 1
             }
 
-            // Parse strength
             let strength: Double?
             if strengthCell.isEmpty {
                 strength = nil
@@ -166,7 +132,6 @@ public enum CSV {
                 strength = nil
             }
 
-            // Parse estimatedMg
             let estimatedMg: Double
             if let em = Double(estimatedMgCell), em.isFinite, em >= 0 {
                 estimatedMg = em
@@ -174,7 +139,6 @@ public enum CSV {
                 estimatedMg = Products.estimateAbsorbedMg(type: type, quantity: quantity, strength: strength)
             }
 
-            // Parse durationH
             let durationH: Double?
             if type == .patch {
                 if let d = Double(durationCell), d.isFinite, d != 0 {
@@ -186,7 +150,6 @@ public enum CSV {
                 durationH = nil
             }
 
-            // Parse cost
             let cost: Double?
             if costCell.isEmpty {
                 cost = nil
@@ -196,7 +159,6 @@ public enum CSV {
                 cost = nil
             }
 
-            // Parse craving
             let craving: Int?
             if cravingCell.isEmpty {
                 craving = nil
@@ -209,7 +171,6 @@ public enum CSV {
                 craving = nil
             }
 
-            // Parse id
             let id: String
             if isValidID(idCell) {
                 id = idCell
@@ -217,10 +178,8 @@ public enum CSV {
                 id = newEntryID()
             }
 
-            // Parse label (trim then prefix 40 characters)
             let label = String(labelCell.trimmingCharacters(in: .whitespaces).prefix(40))
 
-            // Parse mood and notes (trimmed)
             let mood = moodCell.trimmingCharacters(in: .whitespaces)
             let notes = notesCell.trimmingCharacters(in: .whitespaces)
 
@@ -251,37 +210,25 @@ public enum CSV {
     public static func merge(_ data: AppData, _ incoming: [LogEntry]) -> (data: AppData, added: Int) {
         var newData = data
 
-        // Build set of existing IDs
         var existingIDs = Set(data.logs.map { $0.id })
-
-        // Build set of existing signatures
         var existingSignatures = Set(data.logs.map { signature(for: $0) })
-
-        // Track signatures from incoming to dedupe within incoming list
         var incomingSignatures = Set<String>()
 
         var added = 0
 
         for entry in incoming {
-            // Check if id already exists
             if existingIDs.contains(entry.id) {
                 continue
             }
 
             let sig = signature(for: entry)
 
-            // Check if signature already exists
-            if existingSignatures.contains(sig) {
+            if existingSignatures.contains(sig) || incomingSignatures.contains(sig) {
                 continue
             }
 
-            // Check if signature already seen in incoming
-            if incomingSignatures.contains(sig) {
-                continue
-            }
-
-            // Add the entry
             newData.logs.append(entry)
+            newData.deletedIDs.removeAll { $0 == entry.id }
             existingIDs.insert(entry.id)
             existingSignatures.insert(sig)
             incomingSignatures.insert(sig)
@@ -306,7 +253,6 @@ public enum CSV {
             return ""
         }
 
-        // Check if it's an integer value
         if value == value.rounded() && abs(value) < 1e15 {
             let intVal = Int(value)
             return String(intVal)
@@ -350,7 +296,6 @@ public enum CSV {
 
             if inQuotes {
                 if char == "\"" {
-                    // Check for escaped quote
                     if i + 1 < chars.count && chars[i + 1] == "\"" {
                         currentCell.append("\"")
                         i += 2
@@ -376,7 +321,6 @@ public enum CSV {
                     i += 1
                     continue
                 } else if char == "\r" {
-                    // Check for CRLF
                     if i + 1 < chars.count && chars[i + 1] == "\n" {
                         currentRow.append(currentCell)
                         currentCell = ""
@@ -407,7 +351,6 @@ public enum CSV {
             }
         }
 
-        // Handle last cell/row
         if !currentCell.isEmpty || !currentRow.isEmpty {
             currentRow.append(currentCell)
             rows.append(currentRow)

@@ -3,8 +3,8 @@ package com.nicotrack.core
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
-import kotlin.math.abs
 import kotlin.math.round
+import kotlin.math.roundToInt
 
 private val CSV_HEADER = "id,timestamp,type,label,quantity,strength_mg,estimated_mg,duration_h,cost,craving,mood,notes"
 
@@ -113,6 +113,7 @@ private fun parseNotes(s: String): String {
 
 private fun parseQuantity(s: String): Double {
     val d = parseDoubleOrNull(s)
+    // A blank or zero quantity is one dose. Negative quantities are kept.
     if (d == null || d == 0.0) return 1.0
     return d
 }
@@ -128,7 +129,8 @@ private fun parseCost(s: String): Double? {
 private fun parseCraving(s: String): Int? {
     val d = parseDoubleOrNull(s)
     if (d == null) return null
-    val rounded = round(d).toInt()
+    // Same half-up rule as web Math.round. kotlin.math.round is half-to-even.
+    val rounded = d.roundToInt()
     return when {
         rounded < 1 -> 1
         rounded > 10 -> 10
@@ -211,8 +213,7 @@ private fun parseCsvCells(line: String): List<String> {
     val len = line.length
     while (i < len) {
         if (line[i] == '"') {
-            // quoted cell
-            i++ // skip opening quote
+            i++
             val sb = StringBuilder()
             while (i < len) {
                 if (line[i] == '"') {
@@ -220,8 +221,7 @@ private fun parseCsvCells(line: String): List<String> {
                         sb.append('"')
                         i += 2
                     } else {
-                        // end of quoted cell
-                        i++ // skip closing quote
+                        i++
                         break
                     }
                 } else {
@@ -230,12 +230,10 @@ private fun parseCsvCells(line: String): List<String> {
                 }
             }
             cells.add(sb.toString())
-            // skip comma if present
             if (i < len && line[i] == ',') {
                 i++
             }
         } else {
-            // unquoted cell
             val start = i
             while (i < len && line[i] != ',') {
                 i++
@@ -314,12 +312,15 @@ object CSV {
         }
 
         val lines = splitLines(input)
-        if (lines.isEmpty()) {
+        // Blank and comma-only rows are not a header. The web parser drops them.
+        val headerIndex = lines.indexOfFirst { line ->
+            line.isNotEmpty() && parseCsvCells(line).any { it.trim().isNotEmpty() }
+        }
+        if (headerIndex < 0) {
             return CSVImport(false, emptyList())
         }
 
-        // First line is header
-        val headerLine = lines[0]
+        val headerLine = lines[headerIndex]
         val headerCells = parseCsvCells(headerLine)
         if (headerCells.isEmpty()) {
             return CSVImport(false, emptyList())
@@ -338,7 +339,7 @@ object CSV {
         }
 
         val entries = mutableListOf<LogEntry>()
-        for (i in 1 until lines.size) {
+        for (i in headerIndex + 1 until lines.size) {
             val line = lines[i]
             if (line.isEmpty()) continue
             val cells = parseCsvCells(line)
@@ -371,8 +372,11 @@ object CSV {
             newEntries.add(entry)
         }
 
-        val newLogs = data.logs + newEntries
-        val newData = data.copy(logs = newLogs)
+        val addedIds = newEntries.map { it.id }.toSet()
+        val newData = data.copy(
+            logs = data.logs + newEntries,
+            deletedIds = data.deletedIds.filter { it !in addedIds },
+        )
         return Pair(newData, newEntries.size)
     }
 

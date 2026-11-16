@@ -356,9 +356,18 @@ final class NicoCoreTests: XCTestCase {
         XCTAssertEqual(rows.entries[1].craving, 10)
         XCTAssertTrue(rows.entries[1].id.range(of: "^[a-z0-9]+$", options: .regularExpression) != nil)
         XCTAssertFalse(CSV.importLogs("nonsense").recognized)
+        let padded = CSV.importLogs("\n,,,\n" + old)
+        XCTAssertTrue(padded.recognized)
+        XCTAssertEqual(padded.entries.count, 2)
+        let halves = CSV.importLogs("""
+        timestamp,type,craving
+        2026-03-12T12:00:00.000Z,pouch,2.5
+        2026-03-12T13:00:00.000Z,pouch,4.5
+        """)
+        XCTAssertEqual(halves.entries.map { $0.craving }, [3, 5] as [Int?])
 
         var data = AppData(logs: [LogEntry(id: "a", type: .gum, quantity: 1, estimatedMg: 1.2, timestamp: pouchTime)],
-                            deletedIDs: ["gone"])
+                            deletedIDs: ["gone", "b", "c"])
         data.settings.zoneMin = 5
         let merged = CSV.merge(data, [
             LogEntry(id: "a", type: .gum, quantity: 1, estimatedMg: 1.2, timestamp: patchTime),
@@ -368,6 +377,6 @@ final class NicoCoreTests: XCTestCase {
         XCTAssertEqual(merged.added, 1)
         XCTAssertEqual(merged.data.logs.map { $0.id }, ["a", "c"])
         XCTAssertEqual(merged.data.settings.zoneMin, 5)
-        XCTAssertEqual(merged.data.deletedIDs, ["gone"])
+        XCTAssertEqual(merged.data.deletedIDs, ["gone", "b"])
     }
 }

@@ -381,11 +381,18 @@ class CoreTest {
         assertEquals(10, rows.entries[1].craving)
         assertTrue(rows.entries[1].id.matches(Regex("^[a-z0-9]+$")))
         assertFalse(CSV.importLogs("nonsense").recognized)
+        val padded = CSV.importLogs("\n,,,\n" + old)
+        assertTrue(padded.recognized)
+        assertEquals(2, padded.entries.size)
+        val halves = CSV.importLogs(
+            "timestamp,type,craving\n2026-03-12T12:00:00.000Z,pouch,2.5\n2026-03-12T13:00:00.000Z,pouch,4.5\n",
+        )
+        assertEquals(listOf(3, 5), halves.entries.map { it.craving })
 
         val data = AppData(
             settings = Settings(zoneMin = 5.0),
             logs = listOf(LogEntry(id = "a", type = ProductType.GUM, quantity = 1.0, estimatedMg = 1.2, timestamp = pouchTime)),
-            deletedIds = listOf("gone"),
+            deletedIds = listOf("gone", "b", "c"),
         )
         val (merged, added) = CSV.merge(data, listOf(
             LogEntry(id = "a", type = ProductType.GUM, quantity = 1.0, estimatedMg = 1.2, timestamp = patchTime),
@@ -395,6 +402,6 @@ class CoreTest {
         assertEquals(1, added)
         assertEquals(listOf("a", "c"), merged.logs.map { it.id })
         assertEquals(5.0, merged.settings.zoneMin)
-        assertEquals(listOf("gone"), merged.deletedIds)
+        assertEquals(listOf("gone", "b"), merged.deletedIds)
     }
 }

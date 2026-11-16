@@ -261,9 +261,13 @@ struct SettingsView: View {
                 message = "That is not a NicoTrack CSV file."
                 return
             }
-            let merged = CSV.merge(model.data, parsed.entries)
-            model.mutate { $0.logs = merged.data.logs }
-            message = "CSV imported: \(merged.added) new entries."
+            var added = 0
+            model.mutate { data in
+                let merged = CSV.merge(data, parsed.entries)
+                data = merged.data
+                added = merged.added
+            }
+            message = "CSV imported: \(added) new entries."
         } catch {
             message = "That is not a NicoTrack CSV file."
         }
