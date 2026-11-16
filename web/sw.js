@@ -43,8 +43,24 @@ self.addEventListener('fetch', e => {
   );
 });
 
-// Schedule the two ahead-of-time alerts so they arrive with the page closed; repeated
-// calls replace the previous ones. Only installed Chromium has TimestampTrigger.
+// Schedule the two ahead-of-time alerts so they arrive with the page closed.
+// The page republishes this list about once a minute. Pending schedules are
+// updated in place. A notification already in the tray is left alone.
+// Only installed Chromium has TimestampTrigger.
+function alertKind(tag) {
+  if (typeof tag !== 'string') return '';
+  if (tag === 'nicotrack-floor' || tag.startsWith('nicotrack-floor:')) return 'nicotrack-floor';
+  if (tag === 'nicotrack-cutoff' || tag.startsWith('nicotrack-cutoff:')) return 'nicotrack-cutoff';
+  return '';
+}
+
+function pendingAt(n) {
+  const trigger = n && n.showTrigger;
+  if (trigger && typeof trigger.timestamp === 'number') return trigger.timestamp;
+  const at = n && n.data && n.data.at;
+  return typeof at === 'number' ? at : null;
+}
+
 self.addEventListener('message', e => {
   const data = e.data || {};
   if (data.type !== 'schedule-alerts') return;
@@ -56,19 +72,39 @@ self.addEventListener('message', e => {
     } catch (err) {
       try { existing = await self.registration.getNotifications(); } catch (e2) { existing = []; }
     }
+
+    const wanted = [];
+    for (const item of (Array.isArray(data.alerts) ? data.alerts : [])) {
+      if (!item || !alertKind(item.tag) || typeof item.title !== 'string'
+          || !Number.isFinite(item.at)) continue;
+      wanted.push(item);
+    }
+    const keep = new Set(wanted.map(item => item.tag + ':' + item.at));
+    const now = Date.now();
     for (const n of existing) {
-      if (n && (n.tag === 'nicotrack-floor' || n.tag === 'nicotrack-cutoff')) {
-        try { n.close(); } catch (err) { /* ignore */ }
-      }
+      if (!alertKind(n && n.tag)) continue;
+      const at = pendingAt(n);
+      if (typeof at !== 'number' || at <= now) continue;
+      if (keep.has(n.tag) || keep.has(alertKind(n.tag) + ':' + at)) continue;
+      try { n.close(); } catch (err) { /* ignore */ }
     }
     if (typeof TimestampTrigger !== 'function') return;
 
-    for (const item of (Array.isArray(data.alerts) ? data.alerts : [])) {
-      if (!item || typeof item.tag !== 'string' || typeof item.title !== 'string'
-          || !Number.isFinite(item.at)) continue;
+    const still = new Set();
+    for (const n of existing) {
+      if (!alertKind(n && n.tag)) continue;
+      const at = pendingAt(n);
+      if (typeof at === 'number' && at > now) still.add(alertKind(n.tag) + ':' + at);
+    }
+    for (const item of wanted) {
+      const key = item.tag + ':' + item.at;
+      if (still.has(key)) continue;
       try {
         await self.registration.showNotification(item.title, {
-          body: item.body, tag: item.tag, icon: 'icons/icon-192.png',
+          body: item.body,
+          tag: key,
+          icon: 'icons/icon-192.png',
+          data: { at: item.at },
           showTrigger: new TimestampTrigger(item.at)
         });
       } catch (err) {
