@@ -1,6 +1,7 @@
 package com.nicotrack.core
 
 import java.io.File
+import java.time.Instant
 import java.time.ZoneOffset
 import kotlin.math.abs
 import kotlin.math.ln
@@ -345,5 +346,55 @@ class CoreTest {
         // Newer settings win.
         assertEquals(1.0, Sync.merge(phone, other.copy(settingsModified = at(1.0))).settings.zoneMin)
         assertNotNull(merged.lastEntry)
+    }
+
+    @Test
+    fun csvRoundTripOldFormatAndMerge() {
+        val pouchTime = Instant.parse("2026-03-10T12:00:00.000Z").toEpochMilli()
+        val patchTime = Instant.parse("2026-03-10T08:00:00.000Z").toEpochMilli()
+        val pouch = LogEntry(
+            id = "abc1", type = ProductType.POUCH, label = "Zyn, \"Cool Mint\" 6", quantity = 2.0,
+            strength = 6.0, estimatedMg = 5.4, durationH = null, cost = 0.5, craving = 7,
+            mood = "stressed", notes = "after \"lunch\", felt\nok", timestamp = pouchTime,
+        )
+        val patch = LogEntry(
+            id = "abc2", type = ProductType.PATCH, label = "", quantity = 1.0, strength = 21.0,
+            estimatedMg = 21.0, durationH = 16.0, cost = null, craving = null, mood = "", notes = "",
+            timestamp = patchTime,
+        )
+        val back = CSV.importLogs(CSV.export(listOf(pouch, patch)))
+        assertTrue(back.recognized)
+        assertEquals(listOf(pouch, patch), back.entries)
+
+        val old = """
+        timestamp,type,quantity,strength_mg,estimated_mg,craving,mood,notes
+        2026-03-10T12:00:00.000Z,cigarette,1,,1.2,5,calm,"hi, there"
+        not-a-date,cigarette,1,,1.2,5,,""
+        2026-03-11T12:00:00.000Z,<script>,2,,,99,,""
+        """.trimIndent()
+        val rows = CSV.importLogs(old)
+        assertTrue(rows.recognized)
+        assertEquals(2, rows.entries.size)
+        assertEquals("hi, there", rows.entries[0].notes)
+        assertEquals(ProductType.OTHER, rows.entries[1].type)
+        assertEquals(2.0, rows.entries[1].estimatedMg)
+        assertEquals(10, rows.entries[1].craving)
+        assertTrue(rows.entries[1].id.matches(Regex("^[a-z0-9]+$")))
+        assertFalse(CSV.importLogs("nonsense").recognized)
+
+        val data = AppData(
+            settings = Settings(zoneMin = 5.0),
+            logs = listOf(LogEntry(id = "a", type = ProductType.GUM, quantity = 1.0, estimatedMg = 1.2, timestamp = pouchTime)),
+            deletedIds = listOf("gone"),
+        )
+        val (merged, added) = CSV.merge(data, listOf(
+            LogEntry(id = "a", type = ProductType.GUM, quantity = 1.0, estimatedMg = 1.2, timestamp = patchTime),
+            LogEntry(id = "b", type = ProductType.GUM, quantity = 1.0, estimatedMg = 1.2, timestamp = pouchTime),
+            LogEntry(id = "c", type = ProductType.GUM, quantity = 1.0, estimatedMg = 1.2, timestamp = patchTime),
+        ))
+        assertEquals(1, added)
+        assertEquals(listOf("a", "c"), merged.logs.map { it.id })
+        assertEquals(5.0, merged.settings.zoneMin)
+        assertEquals(listOf("gone"), merged.deletedIds)
     }
 }

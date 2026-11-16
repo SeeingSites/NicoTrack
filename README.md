@@ -18,7 +18,7 @@ A simple, private nicotine tracker that estimates how much nicotine is in your b
 - Rough estimated absorbed nicotine (mg) per entry, using labelled strength where it helps
 - Craving intensity, mood, and notes; entries can be edited or deleted
 - Today dashboard with totals and optional daily goal progress
-- History with filters, CSV export and import, and a full JSON backup that includes settings
+- History with filters, CSV export and import, and a full JSON backup that includes settings. The iPhone and Android apps import and export that same CSV from Settings
 - Light and dark mode, following your device
 - Charts: 30-day daily peak level, daily absorbed dose, and product type breakdown
 - Printable report (save as PDF from the print dialog)

@@ -17,6 +17,22 @@ struct BackupDocument: FileDocument {
     }
 }
 
+struct CSVDocument: FileDocument {
+    static var readableContentTypes: [UTType] { [.commaSeparatedText, .plainText] }
+    var text: String
+
+    init(text: String) { self.text = text }
+
+    init(configuration: ReadConfiguration) throws {
+        let data = configuration.file.regularFileContents ?? Data()
+        text = String(data: data, encoding: .utf8) ?? ""
+    }
+
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: Data(text.utf8))
+    }
+}
+
 struct SettingsView: View {
     @EnvironmentObject private var model: AppModel
     @State private var calTime = Date()
@@ -24,6 +40,8 @@ struct SettingsView: View {
     @State private var message: String?
     @State private var exporting = false
     @State private var importing = false
+    @State private var exportingCSV = false
+    @State private var importingCSV = false
     @State private var confirmingClear = false
 
     private let lbPerKg = 2.20462
@@ -145,11 +163,13 @@ struct SettingsView: View {
                 Section {
                     Button("Export backup") { exporting = true }
                     Button("Restore backup") { importing = true }
+                    Button("Export CSV") { exportingCSV = true }
+                    Button("Import CSV") { importingCSV = true }
                     Button("Clear all data", role: .destructive) { confirmingClear = true }
                 } header: {
                     Text("Data")
                 } footer: {
-                    Text("Backups use the same file format as the NicoTrack web app, so data can move between the two. Everything is stored on your devices only.")
+                    Text("Backups use the same file format as the NicoTrack web app, so data can move between the two. CSV files contain log entries only, in the web app's CSV format. Everything is stored on your devices only.")
                 }
 
                 Section {
@@ -180,6 +200,15 @@ struct SettingsView: View {
             }
             .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
                 restore(result)
+            }
+            .fileExporter(isPresented: $exportingCSV,
+                          document: CSVDocument(text: CSV.export(model.data.logs)),
+                          contentType: .commaSeparatedText,
+                          defaultFilename: "nicotrack") { result in
+                if case .failure(let error) = result { message = error.localizedDescription }
+            }
+            .fileImporter(isPresented: $importingCSV, allowedContentTypes: [.commaSeparatedText, .plainText]) { result in
+                importCSV(result)
             }
         }
     }
@@ -214,6 +243,29 @@ struct SettingsView: View {
             message = "Calibrated: the model said \(Int(modelled.rounded())) ng/mL, so estimates are now multiplied by \(String(format: "%.2f", factor))."
         case .failure(let reason):
             message = reason
+        }
+    }
+
+    private func importCSV(_ result: Result<URL, Error>) {
+        do {
+            let url = try result.get()
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            let bytes = try Data(contentsOf: url)
+            guard let text = String(data: bytes, encoding: .utf8) else {
+                message = "That is not a NicoTrack CSV file."
+                return
+            }
+            let parsed = CSV.importLogs(text)
+            guard parsed.recognized else {
+                message = "That is not a NicoTrack CSV file."
+                return
+            }
+            let merged = CSV.merge(model.data, parsed.entries)
+            model.mutate { $0.logs = merged.data.logs }
+            message = "CSV imported: \(merged.added) new entries."
+        } catch {
+            message = "That is not a NicoTrack CSV file."
         }
     }
 
