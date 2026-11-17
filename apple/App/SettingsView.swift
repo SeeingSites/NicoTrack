@@ -164,7 +164,9 @@ struct SettingsView: View {
                     Button("Export backup") { exporting = true }
                     Button("Restore backup") { importing = true }
                     Button("Export CSV") { exportingCSV = true }
+                        .accessibilityIdentifier("exportCSV")
                     Button("Import CSV") { importingCSV = true }
+                        .accessibilityIdentifier("importCSV")
                     Button("Clear all data", role: .destructive) { confirmingClear = true }
                 } header: {
                     Text("Data")
@@ -178,6 +180,7 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            .paperScreen()
             .navigationTitle("Settings")
             .alert("NicoTrack", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
                 Button("OK", role: .cancel) {}
@@ -309,12 +312,15 @@ struct ProductsView: View {
                         .foregroundStyle(.secondary)
                 }
                 ForEach(model.settings.presets) { preset in
-                    VStack(alignment: .leading) {
-                        Text(preset.name)
-                        Text("\(preset.type.label) · ~\(Fmt.mg(preset.mg)) mg absorbed"
-                             + (preset.price.map { " · \(String(format: "%.2f", $0)) each" } ?? ""))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                    HStack(spacing: 10) {
+                        ProductMark(type: preset.type)
+                        VStack(alignment: .leading) {
+                            Text(preset.name)
+                            Text("\(preset.type.label) · ~\(Fmt.mg(preset.mg)) mg absorbed"
+                                 + (preset.price.map { " · \(String(format: "%.2f", $0)) each" } ?? ""))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 }
                 .onDelete { offsets in
@@ -351,6 +357,7 @@ struct ProductsView: View {
                 Text(type.info.strengthHint)
             }
         }
+        .paperScreen()
         .navigationTitle("My products")
         .onChange(of: type) { _, _ in estimate() }
         .onChange(of: strength) { _, _ in estimate() }

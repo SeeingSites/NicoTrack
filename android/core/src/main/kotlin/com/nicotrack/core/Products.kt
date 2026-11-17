@@ -14,7 +14,8 @@ enum class ProductType(
     val strengthHint: String,
 ) {
     CIGARETTE("cigarette", "Cigarette", "cigarettes", 1.2, 2.0, "Nicotine yield per cigarette in mg, if known"),
-    VAPE("vape", "Vape", "sessions (about 10 puffs each)", 1.0, 2.5, "Liquid strength in mg/mL"),
+    // One entry is one puff. estPerUnit is a 50 mg/mL salt puff when strength is unknown.
+    VAPE("vape", "Vape", "puffs", 0.1, 2.5, "Liquid strength in mg/mL"),
     POUCH("pouch", "Pouch", "pouches", 2.0, 12.0, "Labelled mg per pouch"),
     GUM("gum", "Gum / Lozenge", "pieces", 1.2, 10.0, "Labelled mg per piece"),
     PATCH("patch", "Patch", "patches", 14.0, null, "Labelled mg per patch (for example 21, 14 or 7)"),
@@ -61,7 +62,7 @@ object Products {
         CatalogItem("Cigar / cigarillo (not inhaled)", ProductType.OTHER, null),
     )
 
-    internal fun round1(value: Double): Double = (value * 10).roundToLong() / 10.0
+    internal fun round3(value: Double): Double = (value * 1000).roundToLong() / 1000.0
 
     /** Rough absorbed nicotine (mg) for an entry. */
     fun estimateAbsorbedMg(type: ProductType, quantity: Double, strength: Double?): Double {
@@ -70,13 +71,13 @@ object Products {
         if (strength != null && strength > 0) {
             perUnit = when (type) {
                 ProductType.CIGARETTE -> strength        // yield is roughly what is absorbed
-                ProductType.VAPE -> strength * 0.05      // ~0.1 mL per session, ~50% absorbed
+                ProductType.VAPE -> strength * 0.002     // one puff: ~0.004 mL aerosol, ~50% absorbed
                 ProductType.POUCH -> strength * 0.45     // roughly half of labelled content
                 ProductType.GUM -> strength * 0.6        // buccal bioavailability ~50-60%
                 ProductType.PATCH -> strength            // label is the delivered dose
                 ProductType.OTHER -> perUnit
             }
         }
-        return round1(perUnit * q)
+        return round3(perUnit * q)
     }
 }

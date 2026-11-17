@@ -31,8 +31,13 @@ enum Fmt {
         String(format: "%.1f", value)
     }
 
+    /// Up to three decimal places, so a single puff (0.006–0.1 mg) does not display as 0.
     static func mg(_ value: Double) -> String {
-        value == value.rounded() ? String(format: "%.0f", value) : String(format: "%.1f", value)
+        var text = String(format: "%.3f", value)
+        while text.last == "0" { text.removeLast() }
+        if text.last == "." || text.last == "," { text.removeLast() }
+        if text == "-0" || text == "-" || text.isEmpty { return "0" }
+        return text
     }
 
     static func time(_ date: Date) -> String {
@@ -43,6 +48,23 @@ enum Fmt {
     static func when(_ date: Date, now: Date = Date()) -> String {
         if Calendar.current.isDate(date, inSameDayAs: now) { return time(date) }
         return date.formatted(.dateTime.weekday(.abbreviated)) + " " + time(date)
+    }
+
+    /// "puffs" at 2, "puff" at exactly 1. The stored unit stays plural.
+    static func units(_ unit: String, _ quantity: Double) -> String {
+        guard abs(quantity - 1) < 0.000_001, unit.count > 1, unit.hasSuffix("s") else { return unit }
+        return String(unit.dropLast())
+    }
+
+    /// Short age of a dose: "just now", "12 min ago", "3 h ago", otherwise a clock time.
+    static func ago(_ date: Date, now: Date = Date()) -> String {
+        let seconds = now.timeIntervalSince(date)
+        if seconds < 45 { return "just now" }
+        let minutes = Int(seconds / 60)
+        if minutes < 60 { return "\(max(1, minutes)) min ago" }
+        let hours = minutes / 60
+        if hours < 24 { return "\(hours) h ago" }
+        return when(date, now: now)
     }
 
     static func duration(minutes: Double) -> String {

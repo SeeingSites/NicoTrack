@@ -39,7 +39,8 @@ struct TodayView: View {
         return List {
             Section {
                 LevelHeader(summary: summary, now: now,
-                            cotinine: model.settings.showCotinine ? BloodModel.cotinineLevel(doses, at: now, profile: profile) : nil)
+                            cotinine: model.settings.showCotinine ? BloodModel.cotinineLevel(doses, at: now, profile: profile) : nil,
+                            last: model.data.lastEntry)
                 if model.settings.hasZone {
                     RangeLines(doses: doses, now: now, level: summary.now)
                 }
@@ -106,6 +107,7 @@ struct TodayView: View {
                 }
             }
         }
+        .paperScreen()
     }
 
     private var footnote: String {
@@ -122,6 +124,7 @@ struct LevelHeader: View {
     let summary: LevelSummary
     let now: Date
     let cotinine: Double?
+    var last: LogEntry? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -148,6 +151,15 @@ struct LevelHeader: View {
                     Spacer()
                     stat("Est. cotinine", "\(Int(cotinine.rounded())) ng/mL")
                 }
+            }
+            if let last {
+                Text("Last dose \(Fmt.ago(last.timestamp, now: now)) · \(last.displayName)")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("No doses logged yet.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
             }
         }
     }
@@ -293,7 +305,8 @@ struct EntryRow: View {
     let showDate: Bool
 
     var body: some View {
-        HStack(alignment: .top) {
+        HStack(alignment: .center, spacing: 10) {
+            ProductMark(type: entry.type)
             VStack(alignment: .leading, spacing: 2) {
                 Text("\(entry.displayName) × \(Fmt.mg(entry.quantity))")
                     .font(.body.weight(.semibold))
@@ -321,5 +334,89 @@ struct EntryRow: View {
         if let craving = entry.craving { parts.append("craving \(craving)/10") }
         if !entry.mood.isEmpty { parts.append(entry.mood) }
         return parts.joined(separator: " · ")
+    }
+}
+
+/// Warm paper behind the lists, matching the patch-box surface. Dark mode stays on the system background.
+private struct PaperScreen: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        if scheme == .dark {
+            content
+        } else {
+            content
+                .scrollContentBackground(.hidden)
+                .background(Color(red: 0.953, green: 0.941, blue: 0.910))
+        }
+    }
+}
+
+extension View {
+    func paperScreen() -> some View {
+        modifier(PaperScreen())
+    }
+}
+
+/// Flat product marks drawn like packaging: a pod with a liquid window, a peeled patch, and the other types in that language.
+struct ProductMark: View {
+    let type: ProductType
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        Canvas { context, size in
+            let s = size.width / 32
+            let well = scheme == .dark
+                ? Color(red: 0.102, green: 0.180, blue: 0.169)
+                : Color(red: 0.965, green: 0.945, blue: 0.910)
+            markFill(context, s, 0, 0, 32, 32, 8, well)
+            switch type {
+            case .vape:
+                markFill(context, s, 12, 11, 8, 16, 3, Color(red: 0.078, green: 0.239, blue: 0.220))
+                markFill(context, s, 13.5, 4, 5, 9, 2, Color(red: 0.239, green: 0.388, blue: 0.361))
+                markFill(context, s, 14, 15, 4, 8, 1.2, Color(red: 0.369, green: 0.918, blue: 0.831))
+            case .patch:
+                markFill(context, s, 6, 6, 20, 20, 5, Color(red: 0.957, green: 0.906, blue: 0.831))
+                markStroke(context, s, 6, 6, 20, 20, 5, Color(red: 0.690, green: 0.537, blue: 0.408))
+                var peel = Path()
+                peel.move(to: CGPoint(x: 15 * s, y: 6.7 * s))
+                peel.addLine(to: CGPoint(x: 25.3 * s, y: 6.7 * s))
+                peel.addLine(to: CGPoint(x: 25.3 * s, y: 17 * s))
+                peel.closeSubpath()
+                context.fill(peel, with: .color(Color(red: 0.769, green: 0.647, blue: 0.455)))
+                var crease = Path()
+                crease.move(to: CGPoint(x: 15 * s, y: 7.2 * s))
+                crease.addLine(to: CGPoint(x: 24.8 * s, y: 17 * s))
+                context.stroke(crease, with: .color(Color(red: 0.549, green: 0.408, blue: 0.282)), lineWidth: 0.7 * s)
+            case .pouch:
+                markFill(context, s, 5, 9, 22, 14, 4, Color(red: 0.906, green: 0.965, blue: 0.953))
+                markStroke(context, s, 5, 9, 22, 14, 4, Color(red: 0.059, green: 0.463, blue: 0.431))
+                markFill(context, s, 7, 14, 18, 3.5, 1, Color(red: 0.059, green: 0.463, blue: 0.431))
+            case .cigarette:
+                markFill(context, s, 6, 13.5, 13, 5, 1, Color(red: 0.969, green: 0.953, blue: 0.918))
+                markStroke(context, s, 6, 13.5, 13, 5, 1, Color(red: 0.839, green: 0.780, blue: 0.682))
+                markFill(context, s, 19, 13.5, 7, 5, 1, Color(red: 0.769, green: 0.647, blue: 0.455))
+            case .gum:
+                markFill(context, s, 8, 11, 16, 10, 5, Color.white)
+                markStroke(context, s, 8, 11, 16, 10, 5, Color(red: 0.059, green: 0.463, blue: 0.431))
+            case .other:
+                markFill(context, s, 8, 8, 16, 16, 4, Color(red: 0.906, green: 0.898, blue: 0.894))
+                markStroke(context, s, 8, 8, 16, 16, 4, Color(red: 0.659, green: 0.635, blue: 0.620))
+            }
+        }
+        .frame(width: 36, height: 36)
+        .accessibilityHidden(true)
+    }
+
+    private func markFill(_ context: GraphicsContext, _ s: CGFloat, _ x: CGFloat, _ y: CGFloat,
+                          _ w: CGFloat, _ h: CGFloat, _ r: CGFloat, _ color: Color) {
+        let rect = CGRect(x: x * s, y: y * s, width: w * s, height: h * s)
+        context.fill(Path(roundedRect: rect, cornerRadius: r * s), with: .color(color))
+    }
+
+    private func markStroke(_ context: GraphicsContext, _ s: CGFloat, _ x: CGFloat, _ y: CGFloat,
+                            _ w: CGFloat, _ h: CGFloat, _ r: CGFloat, _ color: Color) {
+        let rect = CGRect(x: x * s, y: y * s, width: w * s, height: h * s)
+        context.stroke(Path(roundedRect: rect, cornerRadius: r * s), with: .color(color), lineWidth: 1.25 * s)
     }
 }

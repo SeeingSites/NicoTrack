@@ -12,45 +12,61 @@ func predictionText(data: AppData, type: ProductType, mg: Double, durationH: Dou
     return text
 }
 
+/// 1, 5, and 10 puffs, for a single draw or a short session.
+struct PuffCounts: View {
+    @Binding var quantity: Double
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ForEach([1, 5, 10], id: \.self) { n in
+                let on = quantity == Double(n)
+                Button {
+                    quantity = Double(n)
+                } label: {
+                    Text("\(n)")
+                        .font(.body.weight(on ? .semibold : .regular))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                        .background(on ? Color.teal.opacity(0.18) : Color.primary.opacity(0.06), in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(on ? Color.teal : Color.primary)
+                .accessibilityLabel("\(n) \(n == 1 ? "puff" : "puffs")")
+            }
+        }
+        .accessibilityIdentifier("puffCounts")
+    }
+}
+
 struct QuickLogSheet: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
     @State private var presetID: String?
+    @State private var catalogName: String?
     @State private var type: ProductType = .cigarette
     @State private var quantity = 1.0
 
     private var preset: Preset? { model.settings.presets.first { $0.id == presetID } }
-    private var selectedType: ProductType { preset?.type ?? type }
-    private var mgPerUnit: Double { preset?.mg ?? type.info.estPerUnit }
+    private var catalog: CatalogItem? { Products.catalog.first { $0.name == catalogName } }
+    private var selectedType: ProductType { preset?.type ?? catalog?.type ?? type }
+    private var mgPerUnit: Double {
+        if let preset { return preset.mg }
+        if let catalog { return catalog.absorbedMg }
+        return selectedType.info.estPerUnit
+    }
 
     var body: some View {
         NavigationStack {
             Form {
-                if !model.settings.presets.isEmpty {
-                    Section("My products") {
-                        ForEach(model.settings.presets) { item in
-                            choiceRow(title: item.name, detail: "\(item.type.label) · ~\(Fmt.mg(item.mg)) mg",
-                                      selected: presetID == item.id) {
-                                presetID = item.id
-                            }
-                        }
-                    }
-                }
-                Section("Product type") {
-                    ForEach(ProductType.allCases, id: \.self) { item in
-                        choiceRow(title: item.label, detail: "~\(Fmt.mg(item.info.estPerUnit)) mg",
-                                  selected: presetID == nil && type == item) {
-                            presetID = nil
-                            type = item
-                        }
-                        .accessibilityIdentifier("quick-\(item.rawValue)")
-                    }
-                }
                 Section {
-                    Stepper(value: $quantity, in: 0.5...20, step: 0.5) {
-                        Text("Quantity: \(Fmt.mg(quantity))")
+                    Stepper(value: $quantity, in: selectedType == .vape ? 1.0...40.0 : 0.5...20.0, step: selectedType == .vape ? 1 : 0.5) {
+                        Text("Quantity: \(Fmt.mg(quantity)) \(Fmt.units(selectedType.info.unit, quantity))")
                     }
-                    if let text = predictionText(data: model.data, type: selectedType, mg: mgPerUnit * quantity,
+                    if selectedType == .vape {
+                        PuffCounts(quantity: $quantity)
+                    }
+                    if let text = predictionText(data: model.data, type: selectedType, mg: doseMg,
                                                  durationH: selectedType.isPatch ? Products.defaultPatchHours : nil) {
                         Text(text)
                             .font(.footnote)
@@ -58,7 +74,64 @@ struct QuickLogSheet: View {
                             .accessibilityIdentifier("quickPrediction")
                     }
                 }
+                if !model.settings.presets.isEmpty {
+                    Section("My products") {
+                        ForEach(model.settings.presets) { item in
+                            choiceRow(title: item.name, detail: "\(item.type.label) · ~\(Fmt.mg(item.mg)) mg",
+                                      type: item.type, selected: presetID == item.id) {
+                                presetID = item.id
+                                catalogName = nil
+                            }
+                        }
+                    }
+                }
+                Section {
+                    ForEach(Products.catalog.filter { $0.type == .vape }) { item in
+                        choiceRow(title: item.name, detail: "~\(Fmt.mg(item.absorbedMg)) mg",
+                                  type: item.type, selected: presetID == nil && catalogName == item.name) {
+                            presetID = nil
+                            catalogName = item.name
+                            type = item.type
+                        }
+                        .accessibilityIdentifier(catalogTag(item.name))
+                    }
+                } header: {
+                    Text("One puff")
+                } footer: {
+                    Text("Each row is a single puff at that liquid strength.")
+                }
+                Section {
+                    ForEach(Products.catalog.filter { $0.type == .pouch }) { item in
+                        choiceRow(title: item.name, detail: "~\(Fmt.mg(item.absorbedMg)) mg",
+                                  type: item.type, selected: presetID == nil && catalogName == item.name) {
+                            presetID = nil
+                            catalogName = item.name
+                            type = item.type
+                        }
+                        .accessibilityIdentifier(catalogTag(item.name))
+                    }
+                } header: {
+                    Text("Pouches")
+                } footer: {
+                    Text("About 45% of the labelled milligrams.")
+                }
+                Section("Product type") {
+                    ForEach(ProductType.allCases, id: \.self) { item in
+                        choiceRow(title: item.label,
+                                  detail: item == .vape
+                                    ? "~\(Fmt.mg(item.info.estPerUnit)) mg per puff"
+                                    : "~\(Fmt.mg(item.info.estPerUnit)) mg",
+                                  type: item,
+                                  selected: presetID == nil && catalogName == nil && type == item) {
+                            presetID = nil
+                            catalogName = nil
+                            type = item
+                        }
+                        .accessibilityIdentifier("quick-\(item.rawValue)")
+                    }
+                }
             }
+            .paperScreen()
             .navigationTitle("Quick Log")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -67,28 +140,56 @@ struct QuickLogSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        let chosen = preset
-                        let kind = type
                         let amount = quantity
-                        model.mutate { $0.logDose(type: kind, preset: chosen, quantity: amount) }
+                        if let chosen = preset {
+                            model.mutate { $0.logDose(type: chosen.type, preset: chosen, quantity: amount) }
+                        } else if let item = catalog {
+                            model.mutate {
+                                $0.logDose(type: item.type, quantity: amount, label: item.name, strength: item.strength)
+                            }
+                        } else {
+                            model.mutate { $0.logDose(type: type, quantity: amount) }
+                        }
                         dismiss()
                     }
                     .accessibilityIdentifier("quickSave")
                 }
             }
+            .onChange(of: selectedType) { _, new in
+                guard new == .vape else { return }
+                let snapped = min(40, max(1, quantity.rounded(.up)))
+                if snapped != quantity { quantity = snapped }
+            }
             .onAppear {
                 if let last = model.data.lastEntry {
                     type = last.type
-                    presetID = model.settings.presets.first { $0.name == last.label }?.id
+                    if let match = model.settings.presets.first(where: { $0.name == last.label }) {
+                        presetID = match.id
+                    } else if Products.catalog.contains(where: { $0.name == last.label }) {
+                        catalogName = last.label
+                    }
                 }
             }
         }
     }
 
-    private func choiceRow(title: String, detail: String, selected: Bool, action: @escaping () -> Void) -> some View {
+    /// Absorbed mg for the current choice and quantity. Saved products keep their own figure.
+    private var doseMg: Double {
+        if preset != nil { return (mgPerUnit * quantity * 1000).rounded() / 1000 }
+        let strength = catalog?.strength
+        return Products.estimateAbsorbedMg(type: selectedType, quantity: quantity, strength: strength)
+    }
+
+    private func catalogTag(_ name: String) -> String {
+        let slug = name.lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator: "-")
+        return "quick-\(slug)"
+    }
+
+    private func choiceRow(title: String, detail: String, type: ProductType, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack {
-                VStack(alignment: .leading) {
+            HStack(spacing: 10) {
+                ProductMark(type: type)
+                VStack(alignment: .leading, spacing: 2) {
                     Text(title).foregroundStyle(.primary)
                     Text(detail).font(.caption).foregroundStyle(.secondary)
                 }
@@ -98,6 +199,9 @@ struct QuickLogSheet: View {
                 }
             }
         }
+        .listRowBackground(selected
+            ? (colorScheme == .dark ? Color.teal.opacity(0.22) : Color(red: 0.941, green: 0.992, blue: 0.980))
+            : nil)
     }
 }
 
@@ -127,8 +231,11 @@ struct EntryFormView: View {
                     Picker("Product", selection: $type) {
                         ForEach(ProductType.allCases, id: \.self) { Text($0.label).tag($0) }
                     }
-                    Stepper(value: $quantity, in: 0.5...40, step: 0.5) {
-                        Text("Quantity: \(Fmt.mg(quantity)) \(type.info.unit)")
+                    Stepper(value: $quantity, in: type == .vape ? 1.0...40.0 : 0.5...40.0, step: type == .vape ? 1 : 0.5) {
+                        Text("Quantity: \(Fmt.mg(quantity)) \(Fmt.units(type.info.unit, quantity))")
+                    }
+                    if type == .vape {
+                        PuffCounts(quantity: $quantity)
                     }
                     HStack {
                         Text("Strength")
@@ -175,6 +282,7 @@ struct EntryFormView: View {
                     DatePicker(type.isPatch ? "Applied" : "Time", selection: $time)
                 }
             }
+            .paperScreen()
             .navigationTitle(existing == nil ? "New Entry" : "Edit Entry")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -186,7 +294,12 @@ struct EntryFormView: View {
                 }
             }
             .onAppear(perform: load)
-            .onChange(of: type) { _, _ in estimate() }
+            .onChange(of: type) { _, new in
+                if loaded && new == .vape {
+                    quantity = min(40, max(1, quantity.rounded(.up)))
+                }
+                estimate()
+            }
             .onChange(of: quantity) { _, _ in estimate() }
             .onChange(of: strength) { _, _ in estimate() }
         }
@@ -281,6 +394,7 @@ struct HistoryView: View {
                     }
                 }
             }
+            .paperScreen()
             .navigationTitle("History")
             .sheet(item: $editing) { entry in EntryFormView(existing: entry) }
         }

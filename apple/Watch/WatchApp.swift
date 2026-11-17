@@ -136,6 +136,20 @@ struct WatchContentView: View {
                             .accessibilityIdentifier("quick-\(type.rawValue)")
                         }
                     }
+                    Text("One puff / pouch")
+                        .font(.headline)
+                    ForEach(Products.catalog.filter { $0.type == .vape || $0.type == .pouch }) { item in
+                        Button {
+                            model.mutate { $0.logDose(type: item.type, label: item.name, strength: item.strength) }
+                            WKInterfaceDevice.current().play(.click)
+                        } label: {
+                            Text(item.name)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.6)
+                                .frame(maxWidth: .infinity)
+                        }
+                        .tint(.teal)
+                    }
 
                     if !today.isEmpty {
                         Text("Today")
@@ -183,7 +197,9 @@ struct LevelSummaryView: View {
     var body: some View {
         let doses = data.activeDoses(now: now)
         let profile = data.settings.profile
-        let level = BloodModel.nicotineLevel(doses, at: now, profile: profile)
+        let summary = BloodModel.summarize(
+            doses, now: now, dayStart: Calendar.current.startOfDay(for: now), profile: profile)
+        let level = summary.now
         let floor = data.settings.zoneFloor
 
         return VStack(spacing: 2) {
@@ -194,6 +210,15 @@ struct LevelSummaryView: View {
             Text("ng/mL in blood (est.)")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
+            Text(summary.trend.rawValue.capitalized)
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("watchTrend")
+            if let last = data.lastEntry {
+                Text("Last \(Fmt.ago(last.timestamp, now: now))")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
             if data.settings.hasZone {
                 if level > data.settings.zoneCeiling {
                     Text("Above ceiling — hold off")

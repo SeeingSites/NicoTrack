@@ -284,8 +284,11 @@ fun SettingsScreen(data: AppData, onProducts: () -> Unit) {
         ) {
             OutlinedButton(onClick = { exporter.launch("nicotrack-backup.json") }) { Text("Export backup") }
             OutlinedButton(onClick = { importer.launch(arrayOf("application/json", "text/plain", "*/*")) }) { Text("Restore backup") }
-            OutlinedButton(onClick = { csvExporter.launch("nicotrack.csv") }) { Text("Export CSV") }
-            OutlinedButton(onClick = { csvImporter.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "*/*")) }) { Text("Import CSV") }
+            OutlinedButton(onClick = { csvExporter.launch("nicotrack.csv") }, modifier = Modifier.testTag("exportCSV")) { Text("Export CSV") }
+            OutlinedButton(
+                onClick = { csvImporter.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "*/*")) },
+                modifier = Modifier.testTag("importCSV"),
+            ) { Text("Import CSV") }
             LinkButton("Clear all data", MaterialTheme.colorScheme.error) { confirmClear = true }
         }
 

@@ -41,19 +41,22 @@ extension AppData {
         normalize()
     }
 
-    /// Log one unit-quantity dose of a product type or saved product.
+    /// Log a dose of a product type, a saved product, or a named catalog strength.
+    /// `strength` is the label value (mg/mL for a vape puff, labelled mg for a pouch).
     @discardableResult
     public mutating func logDose(type: ProductType, preset: Preset? = nil, quantity: Double = 1,
+                                 label: String = "", strength: Double? = nil,
                                  at time: Date = Date()) -> LogEntry {
         let q = quantity > 0 ? quantity : 1
         let kind = preset?.type ?? type
-        let perUnit = preset?.mg ?? kind.info.estPerUnit
+        let absorbed = preset.map { Products.round3($0.mg * q) }
+            ?? Products.estimateAbsorbedMg(type: kind, quantity: q, strength: strength)
         let entry = LogEntry(
             type: kind,
-            label: preset?.name ?? "",
+            label: preset?.name ?? label,
             quantity: q,
-            strength: preset?.strength,
-            estimatedMg: (perUnit * q * 10).rounded() / 10,
+            strength: preset?.strength ?? strength,
+            estimatedMg: absorbed,
             durationH: kind.isPatch ? Products.defaultPatchHours : nil,
             cost: (preset?.price).flatMap { $0 > 0 ? ($0 * q * 100).rounded() / 100 : nil },
             timestamp: time

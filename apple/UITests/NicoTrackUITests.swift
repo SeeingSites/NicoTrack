@@ -28,9 +28,15 @@ final class NicoTrackUITests: XCTestCase {
         XCTAssertFalse(app.buttons["repeatLastButton"].exists)
 
         app.buttons["quickLogButton"].tap()
-        XCTAssertTrue(app.buttons["quick-pouch"].waitForExistence(timeout: 10))
-        app.buttons["quick-pouch"].tap()
-        XCTAssertTrue(app.staticTexts["quickPrediction"].waitForExistence(timeout: 5))
+        let salt = app.buttons["quick-vape-50-mg-ml-salt"]
+        XCTAssertTrue(salt.waitForExistence(timeout: 10))
+        let pouch = app.buttons["quick-pouch"]
+        for _ in 0..<12 where !pouch.isHittable { app.swipeUp() }
+        XCTAssertTrue(pouch.isHittable)
+        pouch.tap()
+        let prediction = app.staticTexts["quickPrediction"]
+        for _ in 0..<8 where !prediction.exists { app.swipeDown() }
+        XCTAssertTrue(prediction.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["quickPrediction"].label.hasPrefix("If taken now: peak ~"))
         screenshot(app, "quick-log")
         app.buttons["quickSave"].tap()
@@ -71,6 +77,10 @@ final class NicoTrackUITests: XCTestCase {
 
         app.tabBars.buttons["Settings"].tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
+        let exportCSV = app.buttons["exportCSV"]
+        for _ in 0..<8 where !exportCSV.exists { app.swipeUp() }
+        XCTAssertTrue(exportCSV.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["importCSV"].waitForExistence(timeout: 5))
         screenshot(app, "settings")
     }
 }

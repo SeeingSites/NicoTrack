@@ -43,6 +43,9 @@ class AppTest {
             assertTrue(rule.onAllNodes(hasTestTag("repeatLastButton")).fetchSemanticsNodes().isEmpty())
 
             rule.onNodeWithTag("quickLogButton").performClick()
+            rule.onNodeWithTag("quickList").performScrollToNode(hasTestTag("quick-vape-50-mg-ml-salt"))
+            rule.onNodeWithTag("quick-vape-50-mg-ml-salt").assertIsDisplayed()
+            rule.onNodeWithTag("quickList").performScrollToNode(hasTestTag("quick-pouch"))
             rule.onNodeWithTag("quick-pouch").performClick()
             rule.onNodeWithTag("quickPrediction").assertIsDisplayed()
             rule.onNodeWithTag("quickSave").performClick()

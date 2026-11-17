@@ -126,8 +126,11 @@ object Fmt {
 
     fun level(value: Double): String = String.format(Locale.US, "%.1f", value)
 
-    fun mg(value: Double): String =
-        if (value == Math.rint(value)) String.format(Locale.US, "%.0f", value) else String.format(Locale.US, "%.1f", value)
+    /** Up to three decimal places, so a single puff (0.006–0.1 mg) does not display as 0. */
+    fun mg(value: Double): String {
+        val text = String.format(Locale.US, "%.3f", value).trimEnd('0').trimEnd('.')
+        return if (text == "-0" || text == "-") "0" else text
+    }
 
     /** A number for an input field: up to two decimals, no trailing zeros. */
     fun plain(value: Double): String =
@@ -146,6 +149,25 @@ object Fmt {
         val date = zoned(millis)
         if (date.toLocalDate() == zoned(now).toLocalDate()) return time(millis)
         return date.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.getDefault()) + " " + time(millis)
+    }
+
+    /** "puffs" at 2, "puff" at exactly 1. The stored unit stays plural. */
+    fun units(unit: String, quantity: Double): String {
+        if (kotlin.math.abs(quantity - 1.0) < 0.000_001 && unit.length > 1 && unit.endsWith("s")) {
+            return unit.dropLast(1)
+        }
+        return unit
+    }
+
+    /** Short age of a dose: "just now", "12 min ago", "3 h ago", otherwise a clock time. */
+    fun ago(millis: Long, now: Long = System.currentTimeMillis()): String {
+        val seconds = (now - millis) / 1000
+        if (seconds < 45) return "just now"
+        val minutes = seconds / 60
+        if (minutes < 60) return "${maxOf(1, minutes)} min ago"
+        val hours = minutes / 60
+        if (hours < 24) return "$hours h ago"
+        return whenText(millis, now)
     }
 
     fun duration(minutes: Double): String {

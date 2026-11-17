@@ -78,6 +78,7 @@ struct StatsView: View {
                     ForEach(stats.insights, id: \.self) { Text($0) }
                 }
             }
+            .paperScreen()
             .navigationTitle("Stats")
         }
     }

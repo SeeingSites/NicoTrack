@@ -34,7 +34,8 @@ extension ProductType {
             return ProductInfo(label: "Cigarette", unit: "cigarettes", estPerUnit: 1.2, absorbHalfMin: 2,
                                strengthHint: "Nicotine yield per cigarette in mg, if known")
         case .vape:
-            return ProductInfo(label: "Vape", unit: "sessions (about 10 puffs each)", estPerUnit: 1.0, absorbHalfMin: 2.5,
+            // One entry is one puff. estPerUnit is a 50 mg/mL salt puff when strength is unknown.
+            return ProductInfo(label: "Vape", unit: "puffs", estPerUnit: 0.1, absorbHalfMin: 2.5,
                                strengthHint: "Liquid strength in mg/mL")
         case .pouch:
             return ProductInfo(label: "Pouch", unit: "pouches", estPerUnit: 2.0, absorbHalfMin: 12,
@@ -93,7 +94,7 @@ public enum Products {
         CatalogItem(name: "Cigar / cigarillo (not inhaled)", type: .other, strength: nil)
     ]
 
-    static func round1(_ value: Double) -> Double { (value * 10).rounded() / 10 }
+    static func round3(_ value: Double) -> Double { (value * 1000).rounded() / 1000 }
 
     /// Rough absorbed nicotine (mg) for an entry.
     public static func estimateAbsorbedMg(type: ProductType, quantity: Double, strength: Double?) -> Double {
@@ -102,13 +103,13 @@ public enum Products {
         if let s = strength, s > 0 {
             switch type {
             case .cigarette: perUnit = s          // yield is roughly what is absorbed
-            case .vape: perUnit = s * 0.05        // ~0.1 mL per session, ~50% absorbed
+            case .vape: perUnit = s * 0.002       // one puff: ~0.004 mL aerosol, ~50% absorbed
             case .pouch: perUnit = s * 0.45       // roughly half of labelled content
             case .gum: perUnit = s * 0.6          // buccal bioavailability ~50-60%
             case .patch: perUnit = s              // label is the delivered dose
             case .other: break
             }
         }
-        return round1(perUnit * q)
+        return round3(perUnit * q)
     }
 }
