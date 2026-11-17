@@ -95,7 +95,11 @@ fun TodayScreen(data: AppData, now: Long, onOverlay: (Overlay) -> Unit) {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Estimated blood nicotine", style = MaterialTheme.typography.titleMedium)
-                    LevelHeader(summary, now, if (settings.showCotinine) BloodModel.cotinineLevel(doses, now, profile) else null)
+                    LevelHeader(
+                        summary, now,
+                        if (settings.showCotinine) BloodModel.cotinineLevel(doses, now, profile) else null,
+                        data.lastEntry,
+                    )
                     if (settings.hasZone) RangeLines(data, doses, now, summary.now)
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         for (hours in listOf(12, 24, 48)) {
@@ -156,7 +160,7 @@ fun TodayScreen(data: AppData, now: Long, onOverlay: (Overlay) -> Unit) {
 }
 
 @Composable
-fun LevelHeader(summary: LevelSummary, now: Long, cotinine: Double?) {
+fun LevelHeader(summary: LevelSummary, now: Long, cotinine: Double?, last: LogEntry?) {
     Row(verticalAlignment = Alignment.Bottom) {
         Text(
             Fmt.level(summary.now),
@@ -185,6 +189,11 @@ fun LevelHeader(summary: LevelSummary, now: Long, cotinine: Double?) {
         Stat("Below 1 ng/mL", summary.clearAt?.let { "~" + Fmt.whenText(it, now) } ?: "now")
         if (cotinine != null) Stat("Est. cotinine", "${cotinine.roundToInt()} ng/mL")
     }
+    Text(
+        if (last != null) "Last dose ${Fmt.ago(last.timestamp, now)} · ${last.displayName}" else "No doses logged yet.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 @Composable
@@ -344,6 +353,8 @@ fun EntryRow(entry: LogEntry, showDate: Boolean, onClick: () -> Unit) {
     }
     Card(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
         Row(Modifier.padding(start = 12.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            ProductMark(entry.type)
+            Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text("${entry.displayName} × ${Fmt.mg(entry.quantity)}", fontWeight = FontWeight.SemiBold)
                 Text(

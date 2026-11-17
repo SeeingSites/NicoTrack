@@ -17,8 +17,16 @@ final class NicoTrackWatchUITests: XCTestCase {
         XCTAssertEqual(app.staticTexts["todayTotal"].label, "0 mg today")
 
         let pouch = app.buttons["quick-pouch"]
-        for _ in 0..<8 where !pouch.isHittable { app.swipeUp() }
-        XCTAssertTrue(pouch.isHittable)
+        // Hold at the end so the list does not flick into the catalog.
+        var tries = 0
+        while !pouch.isHittable && tries < 8 {
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62))
+            let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.46))
+            start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.4)
+            tries += 1
+        }
+        let visible = app.buttons.allElementsBoundByIndex.prefix(8).map(\.label).joined(separator: ", ")
+        XCTAssertTrue(pouch.isHittable, "buttons on screen: \(visible)")
         pouch.tap()
 
         let total = app.staticTexts["todayTotal"]

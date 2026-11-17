@@ -29,6 +29,7 @@ import androidx.wear.compose.material.Text
 import com.nicotrack.core.AppData
 import com.nicotrack.core.BloodModel
 import com.nicotrack.core.ProductType
+import com.nicotrack.core.Products
 import com.nicotrack.core.activeDoses
 import com.nicotrack.core.deleting
 import com.nicotrack.core.lastEntry
@@ -71,8 +72,20 @@ class WearActivity : ComponentActivity() {
 
 private fun level(value: Double) = String.format(Locale.US, "%.1f", value)
 
-private fun mg(value: Double) =
-    if (value == Math.rint(value)) String.format(Locale.US, "%.0f", value) else String.format(Locale.US, "%.1f", value)
+private fun mg(value: Double): String {
+    val text = String.format(Locale.US, "%.3f", value).trimEnd('0').trimEnd('.')
+    return if (text == "-0" || text == "-") "0" else text
+}
+
+private fun ago(millis: Long, now: Long): String {
+    val seconds = (now - millis) / 1000
+    if (seconds < 45) return "just now"
+    val minutes = seconds / 60
+    if (minutes < 60) return "${maxOf(1, minutes)} min ago"
+    val hours = minutes / 60
+    if (hours < 24) return "$hours h ago"
+    return clock(millis)
+}
 
 private fun clock(millis: Long): String =
     Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
@@ -124,10 +137,32 @@ fun WearApp() {
         items(ProductType.entries, key = { "type-${it.key}" }) { type ->
             Chip(
                 label = { Text(if (type == ProductType.GUM) "Gum" else type.label, maxLines = 1) },
-                secondaryLabel = { Text("~${mg(type.estPerUnit)} mg") },
+                secondaryLabel = {
+                    Text(if (type == ProductType.VAPE) "~${mg(type.estPerUnit)} mg per puff" else "~${mg(type.estPerUnit)} mg")
+                },
                 onClick = { WearStore.mutate { it.loggingDose(type, time = System.currentTimeMillis()) } },
                 colors = ChipDefaults.secondaryChipColors(),
                 modifier = Modifier.fillMaxWidth().testTag("quick-${type.key}"),
+            )
+        }
+        item { Text("One puff / pouch", style = MaterialTheme.typography.caption2) }
+        items(
+            Products.catalog.filter { it.type == ProductType.VAPE || it.type == ProductType.POUCH },
+            key = { "cat-${it.name}" },
+        ) { item ->
+            Chip(
+                label = { Text(item.name, maxLines = 1) },
+                secondaryLabel = { Text("~${mg(item.absorbedMg)} mg") },
+                onClick = {
+                    WearStore.mutate {
+                        it.loggingDose(
+                            item.type, time = System.currentTimeMillis(),
+                            label = item.name, strength = item.strength,
+                        )
+                    }
+                },
+                colors = ChipDefaults.secondaryChipColors(),
+                modifier = Modifier.fillMaxWidth(),
             )
         }
         if (today.isNotEmpty()) {
@@ -169,6 +204,7 @@ private fun LevelSummary(data: AppData, now: Long) {
             else -> "Steady"
         }
         Text(trend, style = MaterialTheme.typography.caption2)
+        data.lastEntry?.let { Text("Last ${ago(it.timestamp, now)}", style = MaterialTheme.typography.caption2) }
         if (data.settings.hasZone) {
             val (text, color) = when {
                 current > data.settings.zoneCeiling -> "Above ceiling — hold off" to Red

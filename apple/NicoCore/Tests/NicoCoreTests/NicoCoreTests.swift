@@ -93,8 +93,18 @@ final class NicoCoreTests: XCTestCase {
     func testEstimates() {
         XCTAssertEqual(Products.estimateAbsorbedMg(type: .cigarette, quantity: 2, strength: nil), 2.4)
         XCTAssertEqual(Products.estimateAbsorbedMg(type: .cigarette, quantity: 1, strength: 0.8), 0.8)
-        XCTAssertEqual(Products.estimateAbsorbedMg(type: .vape, quantity: 1, strength: 20), 1)
+        // One puff. 0.002 mL-equivalent absorbed: 50 mg/mL → 0.1 mg, 3 mg/mL → 0.006 mg.
+        XCTAssertEqual(Products.estimateAbsorbedMg(type: .vape, quantity: 1, strength: 50), 0.1)
+        XCTAssertEqual(Products.estimateAbsorbedMg(type: .vape, quantity: 1, strength: 20), 0.04)
+        XCTAssertEqual(Products.estimateAbsorbedMg(type: .vape, quantity: 1, strength: 6), 0.012)
+        XCTAssertEqual(Products.estimateAbsorbedMg(type: .vape, quantity: 1, strength: 3), 0.006)
+        XCTAssertEqual(Products.estimateAbsorbedMg(type: .vape, quantity: 10, strength: 50), 1)
+        XCTAssertEqual(Products.estimateAbsorbedMg(type: .vape, quantity: 1, strength: nil), 0.1)
+        XCTAssertEqual(ProductType.vape.info.unit, "puffs")
         XCTAssertEqual(Products.estimateAbsorbedMg(type: .pouch, quantity: 2, strength: 6), 5.4)
+        XCTAssertEqual(Products.estimateAbsorbedMg(type: .pouch, quantity: 1, strength: 3), 1.35)
+        XCTAssertEqual(Products.estimateAbsorbedMg(type: .pouch, quantity: 1, strength: 7), 3.15)
+        XCTAssertEqual(Products.estimateAbsorbedMg(type: .pouch, quantity: 1, strength: 8), 3.6)
         XCTAssertEqual(Products.estimateAbsorbedMg(type: .gum, quantity: 1, strength: 4), 2.4)
         XCTAssertEqual(Products.estimateAbsorbedMg(type: .patch, quantity: 1, strength: 21), 21)
         XCTAssertEqual(Products.estimateAbsorbedMg(type: .patch, quantity: 1, strength: nil), 14)
@@ -239,6 +249,18 @@ final class NicoCoreTests: XCTestCase {
         data.delete(id: first.id)
         XCTAssertEqual(data.logs.count, 2)
         XCTAssertEqual(data.deletedIDs, [first.id])
+        let puff = data.logDose(type: .vape, quantity: 1, label: "Vape 50 mg/mL (salt)", strength: 50,
+                                at: t0.addingTimeInterval(180))
+        XCTAssertEqual(puff.type, .vape)
+        XCTAssertEqual(puff.label, "Vape 50 mg/mL (salt)")
+        XCTAssertEqual(puff.strength, 50)
+        XCTAssertEqual(puff.estimatedMg, 0.1)
+        let weak = data.logDose(type: .vape, quantity: 1, label: "Vape 3 mg/mL (freebase)", strength: 3,
+                                at: t0.addingTimeInterval(240))
+        XCTAssertEqual(weak.estimatedMg, 0.006)
+        let pouch3 = data.logDose(type: .pouch, quantity: 1, label: "Zyn 3 mg", strength: 3,
+                                  at: t0.addingTimeInterval(300))
+        XCTAssertEqual(pouch3.estimatedMg, 1.35)
     }
 
     func testStorageRoundTrip() throws {

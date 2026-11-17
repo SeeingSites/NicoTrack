@@ -91,7 +91,7 @@ struct LevelWidgetView: View {
             }
         case .accessoryRectangular:
             VStack(alignment: .leading, spacing: 1) {
-                Label("\(Fmt.level(entry.level)) ng/mL", systemImage: trendIcon)
+                Label("\(Fmt.level(entry.level)) ng/mL · \(entry.trend.rawValue.capitalized)", systemImage: trendIcon)
                     .font(.headline)
                 if let status = entry.status { Text(status) }
                 if let next = entry.next { Text(next).foregroundStyle(.secondary) }
@@ -133,6 +133,9 @@ struct LevelWidgetView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+            Text(entry.trend.rawValue.capitalized)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
             if let status = entry.status {
                 Text(status)
                     .font(.caption.weight(.semibold))

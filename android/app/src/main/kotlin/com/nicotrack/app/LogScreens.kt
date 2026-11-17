@@ -2,13 +2,17 @@ package com.nicotrack.app
 
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -35,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.nicotrack.core.AppData
 import com.nicotrack.core.BloodModel
@@ -65,40 +70,86 @@ fun predictionText(data: AppData, type: ProductType, mg: Double, durationH: Doub
 }
 
 @Composable
-private fun ChoiceRow(title: String, detail: String, selected: Boolean, tag: String, onClick: () -> Unit) {
+private fun ChoiceRow(title: String, detail: String, type: ProductType, selected: Boolean, tag: String, onClick: () -> Unit) {
+    val fill = if (selected) {
+        if (isSystemInDarkTheme()) Color(0xFF12332F) else Color(0xFFF0FDFA)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLowest
+    }
     Card(
-        colors = if (selected) {
-            CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-        } else {
-            CardDefaults.cardColors()
-        },
+        colors = CardDefaults.cardColors(containerColor = fill),
+        border = if (selected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null,
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).testTag(tag),
     ) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-            Text(title, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
-            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(
+            Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ProductMark(type)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+                Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }
 
 @Composable
-private fun QuantityRow(quantity: Double, unit: String, onChange: (Double) -> Unit) {
+private fun QuantityRow(
+    quantity: Double,
+    unit: String,
+    step: Double,
+    min: Double,
+    max: Double,
+    onChange: (Double) -> Unit,
+) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = { onChange(maxOf(0.5, quantity - 0.5)) }) { Text("−") }
-        Text("Quantity: ${Fmt.mg(quantity)} $unit", modifier = Modifier.weight(1f))
-        OutlinedButton(onClick = { onChange(minOf(40.0, quantity + 0.5)) }) { Text("+") }
+        OutlinedButton(onClick = { onChange((quantity - step).coerceIn(min, max)) }) { Text("−") }
+        Text("Quantity: ${Fmt.mg(quantity)} ${Fmt.units(unit, quantity)}", modifier = Modifier.weight(1f))
+        OutlinedButton(onClick = { onChange((quantity + step).coerceIn(min, max)) }) { Text("+") }
+    }
+}
+
+private fun puffQuantity(quantity: Double) = kotlin.math.ceil(quantity).coerceIn(1.0, 40.0)
+
+@Composable
+private fun PuffCounts(quantity: Double, onPick: (Double) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (n in listOf(1.0, 5.0, 10.0)) {
+            if (quantity == n) {
+                Button(onClick = { onPick(n) }, modifier = Modifier.weight(1f)) { Text("${n.toInt()}") }
+            } else {
+                OutlinedButton(onClick = { onPick(n) }, modifier = Modifier.weight(1f)) { Text("${n.toInt()}") }
+            }
+        }
     }
 }
 
 @Composable
+private fun catalogTag(name: String): String =
+    "quick-" + name.lowercase().split(Regex("[^a-z0-9]+")).filter { it.isNotEmpty() }.joinToString("-")
+
+@Composable
 fun QuickLogScreen(data: AppData, onClose: () -> Unit) {
     val last = remember { data.lastEntry }
-    var presetId by remember { mutableStateOf(data.settings.presets.firstOrNull { it.name == last?.label }?.id) }
+    val presetMatch = data.settings.presets.firstOrNull { it.name == last?.label }
+    var presetId by remember { mutableStateOf(presetMatch?.id) }
+    var catalogName by remember {
+        mutableStateOf(if (presetMatch != null) null else Products.catalog.firstOrNull { it.name == last?.label }?.name)
+    }
     var type by remember { mutableStateOf(last?.type ?: ProductType.CIGARETTE) }
     var quantity by remember { mutableDoubleStateOf(1.0) }
     val preset: Preset? = data.settings.presets.firstOrNull { it.id == presetId }
-    val selectedType = preset?.type ?: type
-    val mgPerUnit = preset?.mg ?: type.estPerUnit
+    val catalog = Products.catalog.firstOrNull { it.name == catalogName }
+    val selectedType = preset?.type ?: catalog?.type ?: type
+    val doseMg = if (preset != null) {
+        kotlin.math.round(preset.mg * quantity * 1000) / 1000.0
+    } else {
+        Products.estimateAbsorbedMg(selectedType, quantity, catalog?.strength)
+    }
+    val vapes = Products.catalog.filter { it.type == ProductType.VAPE }
+    val pouches = Products.catalog.filter { it.type == ProductType.POUCH }
 
     OverlayScaffold(
         title = "Quick Log",
@@ -106,7 +157,20 @@ fun QuickLogScreen(data: AppData, onClose: () -> Unit) {
         actions = {
             TextButton(
                 onClick = {
-                    Store.mutate { it.loggingDose(type, preset, quantity, System.currentTimeMillis()) }
+                    val amount = quantity
+                    val chosen = preset
+                    val item = catalog
+                    val kind = type
+                    Store.mutate {
+                        when {
+                            chosen != null -> it.loggingDose(chosen.type, chosen, amount, System.currentTimeMillis())
+                            item != null -> it.loggingDose(
+                                item.type, quantity = amount, time = System.currentTimeMillis(),
+                                label = item.name, strength = item.strength,
+                            )
+                            else -> it.loggingDose(kind, quantity = amount, time = System.currentTimeMillis())
+                        }
+                    }
                     onClose()
                 },
                 modifier = Modifier.testTag("quickSave"),
@@ -114,14 +178,21 @@ fun QuickLogScreen(data: AppData, onClose: () -> Unit) {
         },
     ) { modifier ->
         LazyColumn(
-            modifier = modifier,
+            modifier = modifier.testTag("quickList"),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             item {
-                QuantityRow(quantity, "") { quantity = it }
+                val vape = selectedType == ProductType.VAPE
+                QuantityRow(
+                    quantity, selectedType.unit,
+                    step = if (vape) 1.0 else 0.5,
+                    min = if (vape) 1.0 else 0.5,
+                    max = 40.0,
+                ) { quantity = it }
+                if (vape) PuffCounts(quantity) { quantity = it }
                 val text = predictionText(
-                    data, selectedType, mgPerUnit * quantity,
+                    data, selectedType, doseMg,
                     if (selectedType.isPatch) Products.DEFAULT_PATCH_HOURS else null, System.currentTimeMillis(),
                 )
                 if (text != null) {
@@ -136,18 +207,62 @@ fun QuickLogScreen(data: AppData, onClose: () -> Unit) {
                 items(data.settings.presets, key = { it.id }) { item ->
                     ChoiceRow(
                         item.name, "${item.type.label} · ~${Fmt.mg(item.mg)} mg",
-                        selected = presetId == item.id, tag = "preset-${item.name}",
-                    ) { presetId = item.id }
+                        type = item.type, selected = presetId == item.id, tag = "preset-${item.name}",
+                    ) {
+                        presetId = item.id
+                        catalogName = null
+                        if (item.type == ProductType.VAPE) quantity = puffQuantity(quantity)
+                    }
+                }
+            }
+            item { Text("One puff", style = MaterialTheme.typography.titleSmall) }
+            item {
+                Text(
+                    "Each row is a single puff at that liquid strength.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            items(vapes, key = { "vape-${it.name}" }) { item ->
+                ChoiceRow(
+                    item.name, "~${Fmt.mg(item.absorbedMg)} mg",
+                    type = item.type, selected = presetId == null && catalogName == item.name, tag = catalogTag(item.name),
+                ) {
+                    presetId = null
+                    catalogName = item.name
+                    type = item.type
+                    quantity = puffQuantity(quantity)
+                }
+            }
+            item { Text("Pouches", style = MaterialTheme.typography.titleSmall) }
+            item {
+                Text(
+                    "About 45% of the labelled milligrams.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            items(pouches, key = { "pouch-${it.name}" }) { item ->
+                ChoiceRow(
+                    item.name, "~${Fmt.mg(item.absorbedMg)} mg",
+                    type = item.type, selected = presetId == null && catalogName == item.name, tag = catalogTag(item.name),
+                ) {
+                    presetId = null
+                    catalogName = item.name
+                    type = item.type
                 }
             }
             item { Text("Product type", style = MaterialTheme.typography.titleSmall) }
             items(ProductType.entries, key = { it.key }) { item ->
                 ChoiceRow(
-                    item.label, "~${Fmt.mg(item.estPerUnit)} mg",
-                    selected = presetId == null && type == item, tag = "quick-${item.key}",
+                    item.label,
+                    if (item == ProductType.VAPE) "~${Fmt.mg(item.estPerUnit)} mg per puff" else "~${Fmt.mg(item.estPerUnit)} mg",
+                    type = item, selected = presetId == null && catalogName == null && type == item, tag = "quick-${item.key}",
                 ) {
                     presetId = null
+                    catalogName = null
                     type = item
+                    if (item == ProductType.VAPE) quantity = puffQuantity(quantity)
                 }
             }
         }
@@ -212,14 +327,25 @@ fun EntryScreen(data: AppData, existing: LogEntry?, onClose: () -> Unit) {
                             }
                         } else {
                             OutlinedButton(
-                                onClick = { type = item; estimate() },
+                                onClick = {
+                                    type = item
+                                    if (item == ProductType.VAPE) quantity = puffQuantity(quantity)
+                                    estimate()
+                                },
                                 modifier = Modifier.weight(1f), contentPadding = PaddingValues(4.dp),
                             ) { Text(if (item == ProductType.GUM) "Gum" else item.label) }
                         }
                     }
                 }
             }
-            QuantityRow(quantity, type.unit) { quantity = it; estimate() }
+            val vape = type == ProductType.VAPE
+            QuantityRow(
+                quantity, type.unit,
+                step = if (vape) 1.0 else 0.5,
+                min = if (vape) 1.0 else 0.5,
+                max = 40.0,
+            ) { quantity = it; estimate() }
+            if (vape) PuffCounts(quantity) { quantity = it; estimate() }
             NumberField("Strength (optional)", strength, { strength = it; estimate() }, supporting = type.strengthHint)
             if (type.isPatch) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {

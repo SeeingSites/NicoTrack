@@ -96,12 +96,26 @@ test('summarize reports trend, peak and clearance time', () => {
 test('estimateAbsorbedMg uses strength where it is meaningful', () => {
   assert.equal(C.estimateAbsorbedMg('cigarette', 2), 2.4);
   assert.equal(C.estimateAbsorbedMg('cigarette', 1, 0.8), 0.8);
-  assert.equal(C.estimateAbsorbedMg('vape', 1, 20), 1);
+  // One puff. 0.002 mL-equivalent absorbed: 50 mg/mL → 0.1 mg, 3 mg/mL → 0.006 mg.
+  assert.equal(C.estimateAbsorbedMg('vape', 1, 50), 0.1);
+  assert.equal(C.estimateAbsorbedMg('vape', 1, 20), 0.04);
+  assert.equal(C.estimateAbsorbedMg('vape', 1, 6), 0.012);
+  assert.equal(C.estimateAbsorbedMg('vape', 1, 3), 0.006);
+  assert.equal(C.estimateAbsorbedMg('vape', 10, 50), 1);
+  assert.equal(C.estimateAbsorbedMg('vape', 1), 0.1);
+  assert.equal(C.PRODUCTS.vape.unit, 'puffs');
   assert.equal(C.estimateAbsorbedMg('pouch', 2, 6), 5.4);
+  assert.equal(C.estimateAbsorbedMg('pouch', 1, 3), 1.35);
+  assert.equal(C.estimateAbsorbedMg('pouch', 1, 7), 3.15);
+  assert.equal(C.estimateAbsorbedMg('pouch', 1, 8), 3.6);
   assert.equal(C.estimateAbsorbedMg('gum', 1, 4), 2.4);
   assert.equal(C.estimateAbsorbedMg('patch', 1, 21), 21);
   assert.equal(C.estimateAbsorbedMg('patch', 1), 14);
   assert.equal(C.estimateAbsorbedMg('other', 3, 9), 3);
+  const vapeDoses = C.CATALOG.filter(c => c.type === 'vape').map(c => C.estimateAbsorbedMg(c.type, 1, c.strength));
+  assert.equal(new Set(vapeDoses).size, vapeDoses.length);
+  const pouchDoses = C.CATALOG.filter(c => c.type === 'pouch').map(c => C.estimateAbsorbedMg(c.type, 1, c.strength));
+  assert.equal(new Set(pouchDoses).size, 6);
 });
 
 test('streak ignores days before the first entry', () => {

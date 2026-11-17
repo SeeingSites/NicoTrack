@@ -35,7 +35,8 @@
   const PRODUCTS = {
     cigarette: { label: 'Cigarette', unit: 'cigarettes', estPerUnit: 1.2, absorbHalfMin: 2,
       strengthHint: 'Nicotine yield per cigarette in mg, if known' },
-    vape: { label: 'Vape', unit: 'sessions (about 10 puffs each)', estPerUnit: 1.0, absorbHalfMin: 2.5,
+    // One entry is one puff. estPerUnit is a 50 mg/mL salt puff when strength is unknown.
+    vape: { label: 'Vape', unit: 'puffs', estPerUnit: 0.1, absorbHalfMin: 2.5,
       strengthHint: 'Liquid strength in mg/mL' },
     pouch: { label: 'Pouch', unit: 'pouches', estPerUnit: 2.0, absorbHalfMin: 12,
       strengthHint: 'Labelled mg per pouch' },
@@ -75,6 +76,7 @@
   ];
 
   function round1(n) { return Math.round(n * 10) / 10; }
+  function round3(n) { return Math.round(n * 1000) / 1000; }
 
   // Rough absorbed nicotine (mg) for a log entry.
   function estimateAbsorbedMg(type, quantity, strength) {
@@ -84,12 +86,12 @@
     let perUnit = p.estPerUnit;
     if (s) {
       if (type === 'cigarette') perUnit = s;          // yield is roughly what is absorbed
-      else if (type === 'vape') perUnit = s * 0.05;   // ~0.1 mL per session, ~50% absorbed
+      else if (type === 'vape') perUnit = s * 0.002;  // one puff: ~0.004 mL aerosol, ~50% absorbed
       else if (type === 'pouch') perUnit = s * 0.45;  // roughly half of labelled content
       else if (type === 'gum') perUnit = s * 0.6;     // buccal bioavailability ~50-60%
       else if (type === 'patch') perUnit = s;         // label is the delivered dose
     }
-    return round1(perUnit * q);
+    return round3(perUnit * q);
   }
 
   function resolveProfile(profile) {

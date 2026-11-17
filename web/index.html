@@ -36,6 +36,7 @@
           <span class="blood-unit">ng/mL</span>
           <span class="blood-trend" id="bloodTrend"></span>
         </div>
+        <p class="small" id="lastDose">No doses logged yet.</p>
         <div class="stat-grid blood-stats">
           <div class="stat">
             <span class="stat-label">Peak today</span>
@@ -117,6 +118,11 @@
             <input type="number" id="quantity" min="0.1" step="0.1" value="1" required>
             <span class="hint" id="quantityHint">cigarettes</span>
           </label>
+          <div class="count-picks" id="logCounts" hidden>
+            <button type="button" class="chip" data-count="1">1</button>
+            <button type="button" class="chip" data-count="5">5</button>
+            <button type="button" class="chip" data-count="10">10</button>
+          </div>
           <label>Strength (optional)
             <input type="number" id="strength" min="0" step="0.1">
             <span class="hint" id="strengthHint"></span>
@@ -329,7 +335,7 @@
       </div>
       <div class="card">
         <h3>About the estimates</h3>
-        <p class="small">Blood levels are calculated from your logged doses with a standard one-compartment model: each product is absorbed at a typical speed (seconds to minutes for cigarettes and vapes, tens of minutes for pouches and gum, steadily over the wear time for patches) and cleared with the half-life above. Absorbed-dose figures are rough averages from public research (for example about 1–1.5 mg per cigarette).</p>
+        <p class="small">Blood levels are calculated from your logged doses with a standard one-compartment model: each product is absorbed at a typical speed (seconds to minutes for cigarettes and vapes, tens of minutes for pouches and gum, steadily over the wear time for patches) and cleared with the half-life above. Absorbed-dose figures are rough averages from public research (for example about 1–1.5 mg per cigarette). A vape entry is one puff: about 0.1 mg absorbed at 50 mg/mL, 0.04 mg at 20 mg/mL, and 0.006 mg at 3 mg/mL. A pouch uses about 45% of the labelled milligrams, so a 6 mg pouch is about 2.7 mg and a 3 mg pouch is about 1.35 mg.</p>
         <p class="small">These are estimates, not measurements. Real levels differ several-fold between people and with how a product is used. This app is for personal tracking only, not medical advice.</p>
       </div>
     </section>
@@ -340,7 +346,12 @@
     <div class="modal-content">
       <h3>Quick Log</h3>
       <div class="quick-products" id="quickProducts"></div>
-      <label>Quantity <input type="number" id="quickQty" value="1" min="0.1" step="0.1"></label>
+      <label>Quantity <span id="quickUnit"></span> <input type="number" id="quickQty" value="1" min="0.1" step="0.1"></label>
+      <div class="count-picks" id="quickCounts" hidden>
+        <button type="button" class="chip" data-count="1">1</button>
+        <button type="button" class="chip" data-count="5">5</button>
+        <button type="button" class="chip" data-count="10">10</button>
+      </div>
       <p class="small predict" id="quickPredict"></p>
       <label>Craving <input type="range" id="quickCraving" min="1" max="10" value="5"></label>
       <div class="modal-actions">

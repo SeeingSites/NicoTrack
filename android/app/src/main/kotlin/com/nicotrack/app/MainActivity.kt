@@ -77,7 +77,25 @@ fun NicoTrackTheme(content: @Composable () -> Unit) {
     val colors = if (isSystemInDarkTheme()) {
         darkColorScheme(primary = TealLight, secondary = TealLight, tertiary = Color(0xFFFBBF24))
     } else {
-        lightColorScheme(primary = Teal, secondary = Teal, tertiary = Amber)
+        lightColorScheme(
+            primary = Teal,
+            onPrimary = Color.White,
+            secondary = Teal,
+            tertiary = Amber,
+            background = Color(0xFFF3F0E8),
+            onBackground = Color(0xFF1C1917),
+            surface = Color(0xFFFFFCF7),
+            onSurface = Color(0xFF1C1917),
+            surfaceVariant = Color(0xFFF6F1E8),
+            onSurfaceVariant = Color(0xFF78716C),
+            outline = Color(0xFFE4DDD0),
+            outlineVariant = Color(0xFFE4DDD0),
+            surfaceContainerLowest = Color(0xFFFFFCF7),
+            surfaceContainerLow = Color(0xFFF8F4EC),
+            surfaceContainer = Color(0xFFF3F0E8),
+            surfaceContainerHigh = Color(0xFFEDE8DC),
+            surfaceContainerHighest = Color(0xFFFFFCF7),
+        )
     }
     MaterialTheme(colorScheme = colors, content = content)
 }

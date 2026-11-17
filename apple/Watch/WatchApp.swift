@@ -83,7 +83,7 @@ struct WatchContentView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 12) {
+                VStack(spacing: 8) {
                     TimelineView(.periodic(from: .now, by: 60)) { context in
                         LevelSummaryView(data: model.data, now: context.date)
                     }
@@ -93,6 +93,24 @@ struct WatchContentView: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .accessibilityIdentifier("todayTotal")
+
+                    // Generic types sit under the total so a small watch face can reach a pouch
+                    // without flicking past it into the catalog.
+                    LazyVGrid(columns: columns, spacing: 6) {
+                        ForEach([ProductType.pouch, .vape, .cigarette, .gum, .patch, .other], id: \.self) { type in
+                            Button {
+                                model.mutate { $0.logDose(type: type) }
+                                WKInterfaceDevice.current().play(.click)
+                            } label: {
+                                Text(type == .gum ? "Gum" : type.label)
+                                    .font(.caption)
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.bordered)
+                            .tint(.teal)
+                            .accessibilityIdentifier("quick-\(type.rawValue)")
+                        }
+                    }
 
                     if let last = model.data.lastEntry {
                         Button {
@@ -107,8 +125,10 @@ struct WatchContentView: View {
                         .accessibilityIdentifier("repeatLast")
                     }
 
-                    Text("Quick Log")
-                        .font(.headline)
+                    if !model.data.settings.presets.isEmpty {
+                        Text("Saved")
+                            .font(.headline)
+                    }
                     ForEach(model.data.settings.presets) { preset in
                         Button {
                             model.mutate { $0.logDose(type: preset.type, preset: preset) }
@@ -121,20 +141,19 @@ struct WatchContentView: View {
                         }
                         .tint(.teal)
                     }
-                    LazyVGrid(columns: columns, spacing: 8) {
-                        ForEach(ProductType.allCases, id: \.self) { type in
-                            Button {
-                                model.mutate { $0.logDose(type: type) }
-                                WKInterfaceDevice.current().play(.click)
-                            } label: {
-                                Text(type == .gum ? "Gum" : type.label)
-                                    .font(.caption)
-                                    .frame(maxWidth: .infinity)
-                            }
-                            .buttonStyle(.bordered)
-                            .tint(.teal)
-                            .accessibilityIdentifier("quick-\(type.rawValue)")
+                    Text("One puff / pouch")
+                        .font(.headline)
+                    ForEach(Products.catalog.filter { $0.type == .vape || $0.type == .pouch }) { item in
+                        Button {
+                            model.mutate { $0.logDose(type: item.type, label: item.name, strength: item.strength) }
+                            WKInterfaceDevice.current().play(.click)
+                        } label: {
+                            Text(item.name)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.6)
+                                .frame(maxWidth: .infinity)
                         }
+                        .tint(.teal)
                     }
 
                     if !today.isEmpty {
@@ -183,17 +202,28 @@ struct LevelSummaryView: View {
     var body: some View {
         let doses = data.activeDoses(now: now)
         let profile = data.settings.profile
-        let level = BloodModel.nicotineLevel(doses, at: now, profile: profile)
+        let summary = BloodModel.summarize(
+            doses, now: now, dayStart: Calendar.current.startOfDay(for: now), profile: profile)
+        let level = summary.now
         let floor = data.settings.zoneFloor
 
         return VStack(spacing: 2) {
             Text(Fmt.level(level))
-                .font(.system(size: 40, weight: .bold, design: .rounded))
+                .font(.system(size: 32, weight: .bold, design: .rounded))
                 .foregroundStyle(.teal)
                 .accessibilityIdentifier("levelValue")
             Text("ng/mL in blood (est.)")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
+            Text(summary.trend.rawValue.capitalized)
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("watchTrend")
+            if let last = data.lastEntry {
+                Text("Last \(Fmt.ago(last.timestamp, now: now))")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
             if data.settings.hasZone {
                 if level > data.settings.zoneCeiling {
                     Text("Above ceiling — hold off")

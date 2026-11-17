@@ -21,13 +21,19 @@
   let settings = { ...DEFAULT_SETTINGS };
   let charts = {};
   let editingId = null;
-  let quickSel = { type: 'cigarette', presetId: null };
+  let quickSel = { type: 'cigarette', presetId: null, catalogName: null };
   let toastTimer = null;
   let alertState = { belowFloor: null, cutoffFor: null };
   let latestDoseInfo = null;
   let lastWeightUnit = 'kg'; // unit the #weight field currently shows, so switching converts
 
   const $ = id => document.getElementById(id);
+
+  // Up to three decimal places, so a single puff (0.006–0.1 mg) does not display as 0.
+  function formatMg(n) {
+    const rounded = Math.round((Number(n) || 0) * 1000) / 1000;
+    return String(rounded);
+  }
 
   document.addEventListener('DOMContentLoaded', () => {
     loadData();
@@ -199,6 +205,30 @@
     return new Date(ms).toLocaleDateString([], { weekday: 'short' }) + ' ' + fmtTime(ms);
   }
 
+  function unitWord(unit, qty) {
+    if (Math.abs(Number(qty) - 1) < 1e-6 && unit.length > 1 && unit.endsWith('s')) return unit.slice(0, -1);
+    return unit;
+  }
+
+  function fmtAgo(ms) {
+    const seconds = (Date.now() - ms) / 1000;
+    if (seconds < 45) return 'just now';
+    const minutes = Math.floor(seconds / 60);
+    if (minutes < 60) return Math.max(1, minutes) + ' min ago';
+    const hours = Math.floor(minutes / 60);
+    if (hours < 24) return hours + ' h ago';
+    return fmtWhen(ms);
+  }
+
+  function markCountPicks(container, type, qty) {
+    if (!container) return;
+    const vape = type === 'vape';
+    container.hidden = !vape;
+    container.querySelectorAll('button').forEach(btn => {
+      btn.classList.toggle('active', vape && Number(btn.dataset.count) === qty);
+    });
+  }
+
   function fmtDuration(min) {
     const m = Math.round(min);
     if (m < 60) return m + ' min';
@@ -268,15 +298,38 @@
   function updateTypeFields() {
     const type = $('productType').value;
     const product = C.PRODUCTS[type];
-    $('quantityHint').textContent = product.unit;
+    $('quantityHint').textContent = unitWord(product.unit, parseFloat($('quantity').value) || 1);
+    markCountPicks($('logCounts'), type, parseFloat($('quantity').value) || 1);
     $('strengthHint').textContent = product.strengthHint;
     $('durationWrap').hidden = type !== 'patch';
+    setQtyStep($('quantity'), type);
+  }
+
+  // Vape quantities are whole puffs. Other products keep the tenth-step field.
+  function setQtyStep(input, type) {
+    if (!input) return;
+    const vape = type === 'vape';
+    input.min = vape ? '1' : '0.1';
+    input.step = vape ? '1' : '0.1';
+    if (vape) input.max = '40';
+    else input.removeAttribute('max');
+  }
+
+  function snapPuffs(input) {
+    if (!input) return;
+    const q = parseFloat(input.value);
+    if (!isFinite(q) || q < 1) { input.value = '1'; return; }
+    input.value = String(Math.min(40, Math.ceil(q - 1e-9)));
   }
 
   function updateEstimate() {
     const q = parseFloat($('quantity').value) || 1;
+    const type = $('productType').value;
     const s = parseFloat($('strength').value);
-    $('estimatedMg').value = C.estimateAbsorbedMg($('productType').value, q, s);
+    const product = C.PRODUCTS[type] || C.PRODUCTS.other;
+    $('quantityHint').textContent = unitWord(product.unit, q);
+    markCountPicks($('logCounts'), type, q);
+    $('estimatedMg').value = C.estimateAbsorbedMg(type, q, s);
     updateLogPrediction();
   }
 
@@ -299,7 +352,11 @@
   }
 
   function setupForm() {
-    $('productType').addEventListener('change', () => { updateTypeFields(); updateEstimate(); });
+    $('productType').addEventListener('change', () => {
+      updateTypeFields();
+      if ($('productType').value === 'vape') snapPuffs($('quantity'));
+      updateEstimate();
+    });
     $('quantity').addEventListener('input', updateEstimate);
     $('strength').addEventListener('input', updateEstimate);
     $('estimatedMg').addEventListener('input', updateLogPrediction);
@@ -312,6 +369,7 @@
     $('logForm').addEventListener('submit', e => {
       e.preventDefault();
       const type = $('productType').value;
+      if (!editingId && type === 'vape') snapPuffs($('quantity'));
       const quantity = parseFloat($('quantity').value) || 1;
       const strength = parseFloat($('strength').value) || null;
       const est = parseFloat($('estimatedMg').value);
@@ -389,47 +447,127 @@
       if (e.target === $('quickModal')) closeQuickLog();
     });
     $('quickQty').addEventListener('input', updateQuickPrediction);
+    document.querySelectorAll('#quickCounts button, #logCounts button').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const input = btn.closest('#logCounts') ? $('quantity') : $('quickQty');
+        input.value = btn.dataset.count;
+        if (input === $('quantity')) { updateTypeFields(); updateEstimate(); }
+        else updateQuickPrediction();
+      });
+    });
+  }
+
+  function sameQuickSel(sel) {
+    if (sel.presetId || quickSel.presetId) return sel.presetId === quickSel.presetId;
+    if (sel.catalogName || quickSel.catalogName) return sel.catalogName === quickSel.catalogName;
+    return sel.type === quickSel.type;
   }
 
   function quickSelection() {
     const preset = settings.presets.find(p => p.id === quickSel.presetId);
-    if (preset) return { type: preset.type, label: preset.name, strength: preset.strength, mgPerUnit: preset.mg, price: preset.price };
+    if (preset) {
+      return {
+        type: preset.type, label: preset.name, strength: preset.strength,
+        mgPerUnit: preset.mg, price: preset.price, saved: true
+      };
+    }
+    const item = C.CATALOG.find(c => c.name === quickSel.catalogName);
+    if (item) {
+      return {
+        type: item.type, label: item.name, strength: item.strength,
+        mgPerUnit: C.estimateAbsorbedMg(item.type, 1, item.strength), price: null, saved: false
+      };
+    }
     const type = C.PRODUCTS[quickSel.type] ? quickSel.type : 'cigarette';
-    return { type, label: '', strength: null, mgPerUnit: C.PRODUCTS[type].estPerUnit, price: null };
+    return { type, label: '', strength: null, mgPerUnit: C.PRODUCTS[type].estPerUnit, price: null, saved: false };
+  }
+
+  function quickDoseMg(sel, qty) {
+    return sel.saved
+      ? Math.round(sel.mgPerUnit * qty * 1000) / 1000
+      : C.estimateAbsorbedMg(sel.type, qty, sel.strength);
+  }
+
+  // Flat packaging marks: a pod device, a peeled patch, and the other types in the same language.
+  function productMark(type) {
+    const art = {
+      vape: '<rect x="12" y="11" width="8" height="16" rx="3" fill="#143d38"/><rect x="13.5" y="4" width="5" height="9" rx="2" fill="#3d635c"/><rect x="14" y="15" width="4" height="8" rx="1.2" fill="#5eead4"/>',
+      patch: '<rect x="6" y="6" width="20" height="20" rx="5" fill="#f4e7d4" stroke="#b08968" stroke-width="1.25"/><path d="M15 6.7 L25.3 6.7 L25.3 17 Z" fill="#c4a574"/><path d="M15 7.2 L24.8 17" fill="none" stroke="#8c6848" stroke-width="0.7"/>',
+      pouch: '<rect x="5" y="9" width="22" height="14" rx="4" fill="#e7f6f3" stroke="#0f766e" stroke-width="1.25"/><rect x="7" y="14" width="18" height="3.5" rx="1" fill="#0f766e"/>',
+      cigarette: '<rect x="6" y="13.5" width="13" height="5" rx="1" fill="#f7f3ea" stroke="#d6c7ae" stroke-width="0.8"/><rect x="19" y="13.5" width="7" height="5" rx="1" fill="#c4a574"/>',
+      gum: '<rect x="8" y="11" width="16" height="10" rx="5" fill="#fff" stroke="#0f766e" stroke-width="1.25"/>',
+      other: '<rect x="8" y="8" width="16" height="16" rx="4" fill="#e7e5e4" stroke="#a8a29e" stroke-width="1.25"/>'
+    };
+    return `<svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect class="mark-well" width="32" height="32" rx="8"/>${art[type] || art.other}</svg>`;
   }
 
   function renderQuickProducts() {
     const container = $('quickProducts');
     container.innerHTML = '';
+    if (quickSel.catalogName && !C.CATALOG.some(c => c.name === quickSel.catalogName)) quickSel.catalogName = null;
+    if (!settings.presets.some(p => p.id === quickSel.presetId)) quickSel.presetId = null;
+    const addHeading = text => {
+      const heading = document.createElement('p');
+      heading.className = 'quick-heading';
+      heading.textContent = text;
+      container.appendChild(heading);
+    };
     const add = (text, sub, sel, cls) => {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = cls;
-      btn.textContent = text;
+      btn.innerHTML = productMark(sel.type);
+      const copy = document.createElement('span');
+      copy.className = 'choice-copy';
+      const title = document.createElement('span');
+      title.className = 'choice-title';
+      title.textContent = text;
+      copy.appendChild(title);
       if (sub) {
         const small = document.createElement('small');
         small.textContent = sub;
-        btn.appendChild(small);
+        copy.appendChild(small);
       }
-      const selected = sel.presetId ? sel.presetId === quickSel.presetId
-        : (!quickSel.presetId && sel.type === quickSel.type);
-      btn.classList.toggle('selected', selected);
+      btn.appendChild(copy);
+      btn.classList.toggle('selected', sameQuickSel(sel));
       btn.addEventListener('click', () => {
         quickSel = sel;
         renderQuickProducts();
+        if (sel.type === 'vape') snapPuffs($('quickQty'));
         updateQuickPrediction();
       });
       container.appendChild(btn);
     };
-    if (!settings.presets.some(p => p.id === quickSel.presetId)) quickSel.presetId = null;
-    settings.presets.forEach(p => add(p.name, `${typeLabel(p.type)} · ~${p.mg} mg`, { type: p.type, presetId: p.id }, 'preset'));
-    Object.keys(C.PRODUCTS).forEach(type => add(typeLabel(type), '', { type, presetId: null }, ''));
+    if (settings.presets.length) {
+      addHeading('My products');
+      settings.presets.forEach(p => add(
+        p.name, `${typeLabel(p.type)} · ~${formatMg(p.mg)} mg`,
+        { type: p.type, presetId: p.id, catalogName: null }, 'preset'));
+    }
+    addHeading('One puff');
+    C.CATALOG.filter(c => c.type === 'vape').forEach(c => add(
+      c.name, `~${formatMg(C.estimateAbsorbedMg(c.type, 1, c.strength))} mg`,
+      { type: c.type, presetId: null, catalogName: c.name }, 'strength'));
+    addHeading('Pouches');
+    C.CATALOG.filter(c => c.type === 'pouch').forEach(c => add(
+      c.name, `~${formatMg(C.estimateAbsorbedMg(c.type, 1, c.strength))} mg`,
+      { type: c.type, presetId: null, catalogName: c.name }, 'strength'));
+    addHeading('Product type');
+    Object.keys(C.PRODUCTS).forEach(type => {
+      const per = C.PRODUCTS[type].estPerUnit;
+      const sub = type === 'vape' ? `~${formatMg(per)} mg per puff` : `~${formatMg(per)} mg`;
+      add(typeLabel(type), sub, { type, presetId: null, catalogName: null }, '');
+    });
   }
 
   function updateQuickPrediction() {
     const sel = quickSelection();
     const qty = parseFloat($('quickQty').value) || 1;
-    $('quickPredict').textContent = predictionText(sel.type, sel.mgPerUnit * qty,
+    const unit = (C.PRODUCTS[sel.type] || C.PRODUCTS.other).unit;
+    setQtyStep($('quickQty'), sel.type);
+    if ($('quickUnit')) $('quickUnit').textContent = '(' + unitWord(unit, qty) + ')';
+    markCountPicks($('quickCounts'), sel.type, qty);
+    $('quickPredict').textContent = predictionText(sel.type, quickDoseMg(sel, qty),
       sel.type === 'patch' ? C.DEFAULT_PATCH_HOURS : null);
   }
 
@@ -441,15 +579,16 @@
   function closeQuickLog() { $('quickModal').classList.remove('show'); }
 
   function saveQuickLog() {
-    const qty = parseFloat($('quickQty').value) || 1;
     const sel = quickSelection();
+    if (sel.type === 'vape') snapPuffs($('quickQty'));
+    const qty = parseFloat($('quickQty').value) || 1;
     logs.push({
       id: C.newId(),
       type: sel.type,
       label: sel.label,
       quantity: qty,
       strength: sel.strength || null,
-      estimatedMg: Math.round(sel.mgPerUnit * qty * 10) / 10,
+      estimatedMg: quickDoseMg(sel, qty),
       durationH: sel.type === 'patch' ? C.DEFAULT_PATCH_HOURS : null,
       cost: sel.price > 0 ? Math.round(sel.price * qty * 100) / 100 : null,
       craving: parseInt($('quickCraving').value, 10),
@@ -540,7 +679,7 @@
 
     const todayLogs = getTodayLogs();
     const totalMg = todayLogs.reduce((s, l) => s + (Number(l.estimatedMg) || 0), 0);
-    $('todayMg').textContent = totalMg.toFixed(1) + ' mg';
+    $('todayMg').textContent = formatMg(totalMg) + ' mg';
     $('todayCount').textContent = todayLogs.length;
 
     const goal = settings.dailyGoal;
@@ -556,8 +695,8 @@
       $('goalBar').style.width = Math.min(100, pct) + '%';
       $('goalBar').style.background = over ? '#dc2626' : accent();
       $('goalText').textContent = goal > 0
-        ? `${totalMg.toFixed(1)} / ${goal} mg (${pct.toFixed(0)}%)${over ? ' — over goal' : ''}`
-        : (over ? `${totalMg.toFixed(1)} mg — over your nicotine-free goal` : 'Nicotine-free so far today');
+        ? `${formatMg(totalMg)} / ${goal} mg (${pct.toFixed(0)}%)${over ? ' — over goal' : ''}`
+        : (over ? `${formatMg(totalMg)} mg — over your nicotine-free goal` : 'Nicotine-free so far today');
     } else {
       $('goalDisplay').textContent = 'Not set';
       $('goalProgress').hidden = true;
@@ -590,6 +729,11 @@
     if (settings.showCotinine) {
       $('cotNow').textContent = Math.round(C.cotinineLevel(doses, now, p)) + ' ng/mL';
     }
+
+    const last = lastEntry();
+    $('lastDose').textContent = last
+      ? 'Last dose ' + fmtAgo(Date.parse(last.timestamp)) + ' · ' + (last.label || typeLabel(last.type))
+      : 'No doses logged yet.';
 
     $('bloodNote').textContent = (settings.scale ? `Calibrated to your lab test (×${settings.scale}). `
       : '') + (settings.weightKg
@@ -729,8 +873,9 @@
     if (log.mood) meta.push(escapeHtml(log.mood));
     const id = escapeHtml(log.id);
     return `<div class="log-item">
-      <div>
-        <strong>${escapeHtml(log.label || typeLabel(log.type))}</strong> × ${Number(log.quantity) || 1} · ~${Number(log.estimatedMg) || 0} mg
+      ${productMark(log.type)}
+      <div class="log-copy">
+        <strong>${escapeHtml(log.label || typeLabel(log.type))}</strong> × ${Number(log.quantity) || 1} · ~${formatMg(log.estimatedMg)} mg
         <div class="meta">${meta.join(' · ')}${log.notes ? '<br>' + escapeHtml(log.notes) : ''}</div>
       </div>
       <div class="actions">
@@ -759,7 +904,7 @@
       d.setDate(d.getDate() - i);
       keys.push(C.dayKey(d));
     }
-    const data = keys.map(k => Math.round((byDay[k] || 0) * 10) / 10);
+    const data = keys.map(k => Math.round((byDay[k] || 0) * 1000) / 1000);
     const inRange = logs.filter(l => C.dayKey(l.timestamp) >= keys[0] && C.dayKey(l.timestamp) <= keys[29]);
 
     const byType = {};
@@ -805,7 +950,7 @@
         type: 'bar',
         data: {
           labels: pattern.byHour.map((_, h) => String(h).padStart(2, '0')),
-          datasets: [{ label: 'Avg mg per day', data: pattern.byHour.map(v => Math.round(v / 30 * 100) / 100),
+          datasets: [{ label: 'Avg mg per day', data: pattern.byHour.map(v => Math.round(v / 30 * 1000) / 1000),
             backgroundColor: accent(), borderRadius: 3 }]
         },
         options: {
@@ -840,7 +985,7 @@
         data: {
           labels: typeKeys.map(typeLabel),
           datasets: [{
-            data: typeKeys.map(t => Math.round(byType[t] * 10) / 10),
+            data: typeKeys.map(t => Math.round(byType[t] * 1000) / 1000),
             backgroundColor: [accent(), '#f59e0b', '#6366f1', '#ec4899', '#0ea5e9', '#94a3b8'],
             borderWidth: 0
           }]
@@ -873,10 +1018,10 @@
     }
     if (spend > 0) items.push(`Spent on logged products, last 30 days: ${spend.toFixed(2)}`);
     items.push(
-      `Average ~${(total30 / 30).toFixed(1)} mg/day over the last 30 days`,
+      `Average ~${formatMg(total30 / 30)} mg/day over the last 30 days`,
       `Days with any nicotine: ${daysWithUse} of 30`,
       `Most used product type: ${typeKeys.length ? typeLabel(typeKeys[0]) : '—'}`,
-      `Highest single day: ${Math.max(...data, 0).toFixed(1)} mg`,
+      `Highest single day: ${formatMg(Math.max(...data, 0))} mg`,
       `Average craving when logging: ${avgCraving === null ? '—' : avgCraving.toFixed(1) + '/10'}`,
       `Total entries: ${logs.length}`
     );
@@ -1033,7 +1178,8 @@
   function renderPresets() {
     $('presetList').innerHTML = settings.presets.length
       ? settings.presets.map(p => `<div class="log-item">
-          <div><strong>${escapeHtml(p.name)}</strong>
+          ${productMark(p.type)}
+          <div class="log-copy"><strong>${escapeHtml(p.name)}</strong>
             <div class="meta">${escapeHtml(typeLabel(p.type))} · ~${Number(p.mg)} mg absorbed${p.price ? ' · ' + Number(p.price).toFixed(2) + ' each' : ''}</div>
           </div>
           <div class="actions"><button data-action="delete-preset" data-id="${escapeHtml(p.id)}">Remove</button></div>

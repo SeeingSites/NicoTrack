@@ -117,8 +117,18 @@ class CoreTest {
     fun estimates() {
         assertEquals(2.4, Products.estimateAbsorbedMg(ProductType.CIGARETTE, 2.0, null))
         assertEquals(0.8, Products.estimateAbsorbedMg(ProductType.CIGARETTE, 1.0, 0.8))
-        assertEquals(1.0, Products.estimateAbsorbedMg(ProductType.VAPE, 1.0, 20.0))
+        // One puff. 0.002 mL-equivalent absorbed: 50 mg/mL → 0.1 mg, 3 mg/mL → 0.006 mg.
+        assertEquals(0.1, Products.estimateAbsorbedMg(ProductType.VAPE, 1.0, 50.0))
+        assertEquals(0.04, Products.estimateAbsorbedMg(ProductType.VAPE, 1.0, 20.0))
+        assertEquals(0.012, Products.estimateAbsorbedMg(ProductType.VAPE, 1.0, 6.0))
+        assertEquals(0.006, Products.estimateAbsorbedMg(ProductType.VAPE, 1.0, 3.0))
+        assertEquals(1.0, Products.estimateAbsorbedMg(ProductType.VAPE, 10.0, 50.0))
+        assertEquals(0.1, Products.estimateAbsorbedMg(ProductType.VAPE, 1.0, null))
+        assertEquals("puffs", ProductType.VAPE.unit)
         assertEquals(5.4, Products.estimateAbsorbedMg(ProductType.POUCH, 2.0, 6.0))
+        assertEquals(1.35, Products.estimateAbsorbedMg(ProductType.POUCH, 1.0, 3.0))
+        assertEquals(3.15, Products.estimateAbsorbedMg(ProductType.POUCH, 1.0, 7.0))
+        assertEquals(3.6, Products.estimateAbsorbedMg(ProductType.POUCH, 1.0, 8.0))
         assertEquals(2.4, Products.estimateAbsorbedMg(ProductType.GUM, 1.0, 4.0))
         assertEquals(21.0, Products.estimateAbsorbedMg(ProductType.PATCH, 1.0, 21.0))
         assertEquals(14.0, Products.estimateAbsorbedMg(ProductType.PATCH, 1.0, null))
@@ -254,7 +264,20 @@ class CoreTest {
         data = data.deleting(first.id)
         assertEquals(2, data.logs.size)
         assertEquals(listOf(first.id), data.deletedIds)
-        assertEquals(2, data.logsOnDay(t0, utc).size)
+        data = data.loggingDose(
+            ProductType.VAPE, quantity = 1.0, time = t0 + 180_000,
+            label = "Vape 50 mg/mL (salt)", strength = 50.0,
+        )
+        val puff = data.lastEntry!!
+        assertEquals(ProductType.VAPE, puff.type)
+        assertEquals("Vape 50 mg/mL (salt)", puff.label)
+        assertEquals(50.0, puff.strength!!)
+        assertEquals(0.1, puff.estimatedMg)
+        data = data.loggingDose(ProductType.VAPE, quantity = 1.0, time = t0 + 240_000, strength = 3.0)
+        assertEquals(0.006, data.lastEntry!!.estimatedMg)
+        data = data.loggingDose(ProductType.POUCH, quantity = 1.0, time = t0 + 300_000, strength = 3.0)
+        assertEquals(1.35, data.lastEntry!!.estimatedMg)
+        assertEquals(5, data.logsOnDay(t0, utc).size)
         assertEquals(0, data.logsOnDay(t0 + 24 * hour, utc).size)
     }
 

@@ -45,25 +45,45 @@ fun AppData.deleting(id: String): AppData =
 fun AppData.withSettings(now: Long, change: (Settings) -> Settings): AppData =
     copy(settings = change(settings), settingsModified = now)
 
-/** Build an entry for a product type or saved product. */
-fun makeEntry(type: ProductType, preset: Preset? = null, quantity: Double = 1.0, time: Long): LogEntry {
+/**
+ * Build an entry for a product type, a saved product, or a named catalog strength.
+ * [strength] is the label value (mg/mL for a vape puff, labelled mg for a pouch).
+ */
+fun makeEntry(
+    type: ProductType,
+    preset: Preset? = null,
+    quantity: Double = 1.0,
+    time: Long,
+    label: String = "",
+    strength: Double? = null,
+): LogEntry {
     val q = if (quantity > 0) quantity else 1.0
     val kind = preset?.type ?: type
-    val perUnit = preset?.mg ?: kind.estPerUnit
+    val absorbed = if (preset != null) {
+        Products.round3(preset.mg * q)
+    } else {
+        Products.estimateAbsorbedMg(kind, q, strength)
+    }
     return LogEntry(
         type = kind,
-        label = preset?.name ?: "",
+        label = preset?.name ?: label,
         quantity = q,
-        strength = preset?.strength,
-        estimatedMg = (perUnit * q * 10).roundToLong() / 10.0,
+        strength = preset?.strength ?: strength,
+        estimatedMg = absorbed,
         durationH = if (kind.isPatch) Products.DEFAULT_PATCH_HOURS else null,
         cost = preset?.price?.takeIf { it > 0 }?.let { (it * q * 100).roundToLong() / 100.0 },
         timestamp = time,
     )
 }
 
-fun AppData.loggingDose(type: ProductType, preset: Preset? = null, quantity: Double = 1.0, time: Long): AppData =
-    adding(makeEntry(type, preset, quantity, time), time)
+fun AppData.loggingDose(
+    type: ProductType,
+    preset: Preset? = null,
+    quantity: Double = 1.0,
+    time: Long,
+    label: String = "",
+    strength: Double? = null,
+): AppData = adding(makeEntry(type, preset, quantity, time, label, strength), time)
 
 /** Log another of the most recent entry. Returns the data unchanged when there is nothing to repeat. */
 fun AppData.repeatingLast(time: Long): AppData {
