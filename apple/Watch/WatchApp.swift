@@ -83,7 +83,7 @@ struct WatchContentView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 12) {
+                VStack(spacing: 8) {
                     TimelineView(.periodic(from: .now, by: 60)) { context in
                         LevelSummaryView(data: model.data, now: context.date)
                     }
@@ -204,7 +204,7 @@ struct LevelSummaryView: View {
 
         return VStack(spacing: 2) {
             Text(Fmt.level(level))
-                .font(.system(size: 40, weight: .bold, design: .rounded))
+                .font(.system(size: 32, weight: .bold, design: .rounded))
                 .foregroundStyle(.teal)
                 .accessibilityIdentifier("levelValue")
             Text("ng/mL in blood (est.)")

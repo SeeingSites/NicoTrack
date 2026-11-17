@@ -78,9 +78,11 @@ final class NicoTrackUITests: XCTestCase {
         app.tabBars.buttons["Settings"].tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
         let exportCSV = app.buttons["exportCSV"]
-        for _ in 0..<8 where !exportCSV.exists { app.swipeUp() }
+        let importCSV = app.buttons["importCSV"]
+        // Export can enter the tree a row before Import. Keep going until Import is there.
+        for _ in 0..<12 where !importCSV.exists { app.swipeUp() }
         XCTAssertTrue(exportCSV.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["importCSV"].waitForExistence(timeout: 5))
+        XCTAssertTrue(importCSV.waitForExistence(timeout: 5))
         screenshot(app, "settings")
     }
 }
