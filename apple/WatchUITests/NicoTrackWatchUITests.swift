@@ -17,7 +17,14 @@ final class NicoTrackWatchUITests: XCTestCase {
         XCTAssertEqual(app.staticTexts["todayTotal"].label, "0 mg today")
 
         let pouch = app.buttons["quick-pouch"]
-        for _ in 0..<8 where !pouch.isHittable { app.swipeUp() }
+        // A full swipe jumps past the button on a small watch face. Nudge a short way.
+        var tries = 0
+        while !pouch.isHittable && tries < 16 {
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72))
+            let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            start.press(forDuration: 0.05, thenDragTo: end)
+            tries += 1
+        }
         XCTAssertTrue(pouch.isHittable)
         pouch.tap()
 

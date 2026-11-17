@@ -47,6 +47,8 @@ class AppTest {
             rule.onNodeWithTag("quick-vape-50-mg-ml-salt").assertIsDisplayed()
             rule.onNodeWithTag("quickList").performScrollToNode(hasTestTag("quick-pouch"))
             rule.onNodeWithTag("quick-pouch").performClick()
+            // The prediction sits at the top, so bring it back after scrolling to the pouch.
+            rule.onNodeWithTag("quickList").performScrollToNode(hasTestTag("quickPrediction"))
             rule.onNodeWithTag("quickPrediction").assertIsDisplayed()
             rule.onNodeWithTag("quickSave").performClick()
 
