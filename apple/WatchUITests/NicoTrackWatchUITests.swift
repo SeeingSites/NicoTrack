@@ -17,11 +17,11 @@ final class NicoTrackWatchUITests: XCTestCase {
         XCTAssertEqual(app.staticTexts["todayTotal"].label, "0 mg today")
 
         let pouch = app.buttons["quick-pouch"]
-        // A full swipe does not move this list, and when it does it jumps past the button.
+        // A long drag runs past the generic pouch into the catalog. Move about one row.
         var tries = 0
-        while !pouch.isHittable && tries < 12 {
-            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
-            let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+        while !pouch.isHittable && tries < 6 {
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.58))
+            let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.48))
             start.press(forDuration: 0.05, thenDragTo: end)
             tries += 1
         }
