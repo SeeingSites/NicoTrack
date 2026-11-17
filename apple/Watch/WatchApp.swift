@@ -94,6 +94,24 @@ struct WatchContentView: View {
                         .foregroundStyle(.secondary)
                         .accessibilityIdentifier("todayTotal")
 
+                    // Generic types sit under the total so a small watch face can reach a pouch
+                    // without flicking past it into the catalog.
+                    LazyVGrid(columns: columns, spacing: 6) {
+                        ForEach([ProductType.pouch, .vape, .cigarette, .gum, .patch, .other], id: \.self) { type in
+                            Button {
+                                model.mutate { $0.logDose(type: type) }
+                                WKInterfaceDevice.current().play(.click)
+                            } label: {
+                                Text(type == .gum ? "Gum" : type.label)
+                                    .font(.caption)
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.bordered)
+                            .tint(.teal)
+                            .accessibilityIdentifier("quick-\(type.rawValue)")
+                        }
+                    }
+
                     if let last = model.data.lastEntry {
                         Button {
                             model.mutate { $0.repeatLast() }
@@ -107,8 +125,10 @@ struct WatchContentView: View {
                         .accessibilityIdentifier("repeatLast")
                     }
 
-                    Text("Quick Log")
-                        .font(.headline)
+                    if !model.data.settings.presets.isEmpty {
+                        Text("Saved")
+                            .font(.headline)
+                    }
                     ForEach(model.data.settings.presets) { preset in
                         Button {
                             model.mutate { $0.logDose(type: preset.type, preset: preset) }
@@ -120,21 +140,6 @@ struct WatchContentView: View {
                                 .frame(maxWidth: .infinity)
                         }
                         .tint(.teal)
-                    }
-                    LazyVGrid(columns: columns, spacing: 8) {
-                        ForEach(ProductType.allCases, id: \.self) { type in
-                            Button {
-                                model.mutate { $0.logDose(type: type) }
-                                WKInterfaceDevice.current().play(.click)
-                            } label: {
-                                Text(type == .gum ? "Gum" : type.label)
-                                    .font(.caption)
-                                    .frame(maxWidth: .infinity)
-                            }
-                            .buttonStyle(.bordered)
-                            .tint(.teal)
-                            .accessibilityIdentifier("quick-\(type.rawValue)")
-                        }
                     }
                     Text("One puff / pouch")
                         .font(.headline)
