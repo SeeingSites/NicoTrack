@@ -32,6 +32,8 @@ Open the `android/` folder in Android Studio and run the `app` configuration, or
 
 CI also uploads a debug APK (`nicotrack-debug-apk`) on every run of the Android workflow; it can be installed directly on a phone that allows installing from unknown sources.
 
+Releases are automatic: raising `versionName` (and `versionCode`) in `app` and `wear` and merging to main makes the Release workflow publish GitHub release `v<versionName>` with the phone and watch APKs. They are signed with the release key when the `ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` secrets are set, and are debug-signed builds (`*-debug.apk`) until then.
+
 ## Tests
 ```
 ./gradlew :core:test                     # model and data tests
