@@ -116,7 +116,7 @@ jobs:
           apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
           for apk in dist/*.apk; do
             echo "== $apk"
-            "$apksigner" verify --print-certs "$apk" | grep -E 'Signer #1 certificate (DN|SHA-256)'
+            "$apksigner" verify --verbose --print-certs "$apk"
           done
           ls -la dist
 
