@@ -1,0 +1,177 @@
+name: Release
+
+# Builds the Android phone and Wear OS apps and publishes them as GitHub release v<versionName>,
+# with the version taken from versionName in android/app/build.gradle.kts.
+#   - push to main: build, and publish when v<version> isn't released yet
+#   - pull request: build only, never publish
+#   - Run workflow (on main): same as a push
+# To ship a new release, raise versionName (and versionCode) in android/app and android/wear and
+# merge to main. An existing release is never changed: if v<version> already exists, the run
+# builds and tests but publishes nothing.
+#
+# Signing: when the repository secrets ANDROID_KEYSTORE_B64 (base64 of the .jks keystore),
+# ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD are set, the release
+# builds are signed with that key. Without them the debug builds are published instead,
+# named *-debug.apk, for sideloading.
+#
+# The emulator UI tests stay in android.yml; this workflow runs the core unit tests.
+
+on:
+  push:
+    branches: [main]
+    paths: ["android/**", ".github/workflows/release.yml"]
+  pull_request:
+    paths: ["android/**", ".github/workflows/release.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      exists: ${{ steps.v.outputs.exists }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=$(sed -n 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' android/app/build.gradle.kts | head -1)
+          test -n "$v"
+          wear=$(sed -n 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' android/wear/build.gradle.kts | head -1)
+          if [ "$wear" != "$v" ]; then
+            echo "::warning::The watch app's versionName ($wear) differs from the phone app's ($v)"
+          fi
+          tag="v$v"
+          if gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
+             || gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" >/dev/null 2>&1; then
+            exists=true
+            echo "$tag already released: bump the version to publish" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            exists=false
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "exists=$exists" >> "$GITHUB_OUTPUT"
+
+  android:
+    name: Android phone and watch APKs
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Core unit tests
+        working-directory: android
+        run: ./gradlew :core:test
+
+      - name: Decode the release keystore
+        if: env.ANDROID_KEYSTORE_B64 != ''
+        run: |
+          echo "$ANDROID_KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/release.jks"
+          echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+
+      - name: Build signed release phone and watch apps
+        if: env.ANDROID_KEYSTORE_B64 != ''
+        working-directory: android
+        run: |
+          ./gradlew :app:assembleRelease :wear:assembleRelease
+          mkdir -p ../dist
+          cp app/build/outputs/apk/release/app-release.apk "../dist/nicotrack-$VERSION-phone.apk"
+          cp wear/build/outputs/apk/release/wear-release.apk "../dist/nicotrack-$VERSION-wear.apk"
+
+      - name: Build debug phone and watch apps (no release key set)
+        if: env.ANDROID_KEYSTORE_B64 == ''
+        working-directory: android
+        run: |
+          echo "::notice::No release keystore secrets: publishing debug-signed APKs"
+          ./gradlew :app:assembleDebug :wear:assembleDebug
+          mkdir -p ../dist
+          cp app/build/outputs/apk/debug/app-debug.apk "../dist/nicotrack-$VERSION-phone-debug.apk"
+          cp wear/build/outputs/apk/debug/wear-debug.apk "../dist/nicotrack-$VERSION-wear-debug.apk"
+
+      - name: Check the APKs are signed
+        run: |
+          apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          for apk in dist/*.apk; do
+            echo "== $apk"
+            "$apksigner" verify --verbose --print-certs "$apk"
+          done
+          ls -la dist
+
+      - name: Remove the decoded keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-android
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    needs: [version, android]
+    if: >-
+      github.event_name != 'pull_request' &&
+      github.ref == 'refs/heads/main' &&
+      needs.version.outputs.exists == 'false'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: dist
+          merge-multiple: true
+      - name: Publish v${{ needs.version.outputs.version }}
+        run: |
+          ls -la dist
+          tag="v$VERSION"
+          if gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "$tag already released: bump the version to publish" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if ls dist/*-debug.apk >/dev/null 2>&1; then
+            signing="These APKs are debug-signed, for sideloading: allow installing from unknown sources on the phone, and install the watch APK with \`adb install\`. Each release is signed with a different throwaway debug key, so to update, uninstall the old version first (export a backup in the app before you do). Once a real release key is added, that will be needed one last time."
+          else
+            signing="These APKs are signed with the NicoTrack release key. Allow installing from unknown sources on the phone, and install the watch APK with \`adb install\`."
+          fi
+          cat > notes.md <<EOF
+          NicoTrack $VERSION for Android.
+
+          - \`nicotrack-$VERSION-phone*.apk\`: the phone app (Android 8.0 or newer)
+          - \`nicotrack-$VERSION-wear*.apk\`: the Wear OS app (Wear OS 3 or newer)
+
+          $signing
+
+          The web app needs no install, and the iPhone and Apple Watch apps aren't distributed here yet.
+          EOF
+          gh release create "$tag" dist/* --target "$GITHUB_SHA" --title "NicoTrack $VERSION" \
+            --notes-file notes.md -R "$GITHUB_REPOSITORY"
+          echo "Published $tag: https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag" >> "$GITHUB_STEP_SUMMARY"
