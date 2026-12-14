@@ -149,21 +149,53 @@ function serve() {
   await page.selectOption('#filterDays', 'all');
   assert.equal(await page.locator('#historyList .log-item').count(), before - 1);
 
-  // CSV export, then import (duplicates skipped; restores after wipe).
+  // CSV round trip: export the log, import that same file back, and check that
+  // the log is unchanged — nothing added, nothing duplicated.
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     page.locator('#history [data-action=export]').click()
   ]);
   const csv = path.join(tmp, 'export.csv');
   await download.saveAs(csv);
+  // One row per stored entry, plus the header.
+  const csvRows = fs.readFileSync(csv, 'utf8').trim().split('\n');
+  assert.equal(csvRows.length - 1, before - 1, `exported ${csvRows.length - 1} rows`);
+
+  // The stored entries by id and by content, so copies show up either way.
+  const stored = () => page.evaluate(() => {
+    const logs = JSON.parse(localStorage.getItem('nicotrack_logs_v1') || '[]');
+    return {
+      ids: logs.map(l => l.id).sort(),
+      sigs: logs.map(l => [l.timestamp, l.type, l.quantity, l.estimatedMg].join('|')).sort()
+    };
+  });
+  const assertNoDuplicates = (s, where) => {
+    assert.equal(new Set(s.ids).size, s.ids.length, `duplicate ids ${where}`);
+    assert.equal(new Set(s.sigs).size, s.sigs.length, `duplicate entries ${where}`);
+  };
+  const exported = await stored();
+  assertNoDuplicates(exported, 'before the import');
+
   await page.click('[data-tab=settings]');
   await page.setInputFiles('#importFile', csv);
   await page.waitForFunction(() => /Imported 0 entries/.test(document.getElementById('toast').textContent));
+  assert.match(await text('#toast'), new RegExp(`skipped ${before - 1} duplicates`));
+  assert.equal(await logCount(), before - 1, 'importing our own export added entries');
+  const reimported = await stored();
+  assertNoDuplicates(reimported, 'after the import');
+  assert.deepEqual(reimported, exported, 'the log changed over the round trip');
+  await page.click('[data-tab=history]');
+  assert.equal(await page.locator('#historyList .log-item').count(), before - 1);
+
+  // The same file also restores the log after a wipe, again without copies.
   await page.evaluate(() => localStorage.removeItem('nicotrack_logs_v1'));
   await page.reload();
   await page.click('[data-tab=settings]');
   await page.setInputFiles('#importFile', csv);
   await page.waitForFunction(n => JSON.parse(localStorage.getItem('nicotrack_logs_v1') || '[]').length === n, before - 1);
+  const restored = await stored();
+  assertNoDuplicates(restored, 'after the restore');
+  assert.deepEqual(restored.sigs, exported.sigs, 'restored entries differ from the export');
   assert.equal(await page.inputValue('#weight'), '176');
 
   // Repeat-last button logs another of the most recent entry.
