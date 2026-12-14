@@ -239,6 +239,13 @@
     return v !== null && v !== undefined && v !== '' && isFinite(v) ? Number(v) : null;
   }
 
+  // Each chart canvas carries role="img", so a screen reader reads its aria-label
+  // instead of the picture. Keep that label in step with what is drawn.
+  function describeChart(id, sentences) {
+    const el = $(id);
+    if (el) el.setAttribute('aria-label', sentences.filter(Boolean).join(' '));
+  }
+
   function recentDoses(now) {
     // Older doses no longer affect nicotine or (within 10 days) cotinine.
     return C.toDoses(logs.filter(l => Date.parse(l.timestamp) > now - 11 * 86400000));
@@ -745,7 +752,7 @@
     document.querySelectorAll('[data-action="chart-range"]').forEach(b => {
       b.classList.toggle('active', Number(b.dataset.hours) === settings.chartHours);
     });
-    renderBloodChart(doses, now, p);
+    renderBloodChart(doses, now, p, s.now);
     checkAlerts(s.now, now);
     publishScheduledAlerts();
   }
@@ -803,13 +810,35 @@
     el.innerHTML = lines.join('');
   }
 
-  function renderBloodChart(doses, now, p) {
-    if (!window.Chart) return;
+  // Spoken summary of the level curve: where it is now, the high point of the
+  // hours shown, and where the projection ends.
+  function describeBloodChart(points, pastH, futureH, now, levelNow) {
+    const high = points.reduce((best, pt) => (pt.y > best.y ? pt : best), { x: 0, y: 0 });
+    const end = points.length ? points[points.length - 1].y : 0;
+    const lo = num(settings.zoneMin) > 0 ? num(settings.zoneMin) : null;
+    const hi = num(settings.zoneMax);
+    let range = '';
+    if (lo !== null && hi !== null) range = `Your target range of ${lo} to ${hi} ng per mL is drawn as a band.`;
+    else if (lo !== null) range = `Your floor of ${lo} ng per mL is drawn across the chart.`;
+    else if (hi !== null) range = `Your ceiling of ${hi} ng per mL is drawn across the chart.`;
+    describeChart('bloodChart', [
+      `Line chart of your estimated blood nicotine level over the last ${pastH} hours,`,
+      `with the next ${futureH} hours projected.`,
+      `Now ${(Number(levelNow) || 0).toFixed(1)} ng per mL.`,
+      high.y >= 0.05 ? `Highest on the chart ${high.y.toFixed(1)} ng per mL at ${fmtWhen(now + high.x * H)}.` : 'The level stays near zero throughout.',
+      `Projected to be ${end.toFixed(1)} ng per mL in ${futureH} hours.`,
+      range
+    ]);
+  }
+
+  function renderBloodChart(doses, now, p, levelNow) {
     const pastH = settings.chartHours;
     const futureH = CHART_FUTURE_H[pastH];
     const step = pastH > 12 ? 10 : 5;
     const points = C.nicotineSeries(doses, now - pastH * H, now + futureH * H, step, p)
       .map(pt => ({ x: (pt.t - now) / H, y: Math.round(pt.level * 100) / 100 }));
+    describeBloodChart(points, pastH, futureH, now, levelNow);
+    if (!window.Chart) return;
     const line = { pointRadius: 0, borderWidth: 2, tension: 0.2 };
     const datasets = [
       { ...line, label: 'Estimated', data: points.filter(pt => pt.x <= 0), borderColor: accent(),
@@ -895,6 +924,53 @@
       : '<p class="small">No entries in this period.</p>';
   }
 
+  // Spoken summaries of the four stats charts, from the same numbers they plot.
+  function describeStatsCharts(s) {
+    const day = ms => new Date(ms).toLocaleDateString([], { month: 'short', day: 'numeric' });
+    const span = `${day(s.dayStarts[0])} to ${day(s.dayStarts[s.dayStarts.length - 1])}`;
+    const ceiling = num(settings.zoneMax);
+
+    const usedPeaks = s.peaks.filter(v => v > 0);
+    const highestPeak = usedPeaks.length ? Math.max(...usedPeaks) : 0;
+    describeChart('peakChart', [
+      `Line chart of the highest estimated blood nicotine level on each of the last 30 days, ${span}.`,
+      usedPeaks.length
+        ? `Average ${(usedPeaks.reduce((a, b) => a + b, 0) / usedPeaks.length).toFixed(1)} ng per mL on the ${usedPeaks.length} days with use,`
+          + ` highest ${highestPeak.toFixed(1)} ng per mL on ${day(s.dayStarts[s.peaks.indexOf(highestPeak)])}.`
+        : 'No use logged in this period, so the line stays at zero.',
+      ceiling !== null ? `Your ceiling of ${ceiling} ng per mL is drawn across the chart.` : ''
+    ]);
+
+    const usedDays = s.data.filter(v => v > 0);
+    const highestDay = usedDays.length ? Math.max(...usedDays) : 0;
+    describeChart('trendChart', [
+      `Bar chart of the estimated nicotine absorbed on each of the last 30 days, ${span}.`,
+      usedDays.length
+        ? `${formatMg(s.data.reduce((a, b) => a + b, 0))} mg in total, averaging ${formatMg(usedDays.reduce((a, b) => a + b, 0) / usedDays.length)} mg`
+          + ` on the ${usedDays.length} days with use, most on ${day(s.dayStarts[s.data.indexOf(highestDay)])} with ${formatMg(highestDay)} mg.`
+        : 'No use logged in this period, so every bar is zero.'
+    ]);
+
+    const perDay = s.pattern.byHour.map(v => v / 30);
+    const busiest = perDay.indexOf(Math.max(...perDay));
+    const hourName = h => `${String(h).padStart(2, '0')}:00`;
+    describeChart('hourChart', [
+      'Bar chart of the estimated nicotine absorbed by hour of the day, averaged over the last 30 days.',
+      s.pattern.count
+        ? `Busiest hour ${hourName(busiest)} with ${formatMg(perDay[busiest])} mg a day, from ${s.pattern.count} entries.`
+        : 'No entries in this period, so every bar is zero.'
+    ]);
+
+    const typeTotal = s.typeKeys.reduce((sum, t) => sum + s.byType[t], 0);
+    describeChart('typeChart', [
+      'Doughnut chart of the estimated nicotine absorbed by product type over the last 30 days.',
+      typeTotal > 0
+        ? s.typeKeys.map(t => `${typeLabel(t)} ${Math.round(s.byType[t] / typeTotal * 100)} percent,`
+            + ` ${formatMg(s.byType[t])} mg`).join('. ') + '.'
+        : 'No entries in this period.'
+    ]);
+  }
+
   function renderCharts() {
     // Last 30 local calendar days, including today.
     const byDay = C.totalsByDay(logs);
@@ -924,6 +1000,8 @@
     const peaks = C.dailyPeaks(allDoses, dayStarts, p).map(v => Math.round(v * 10) / 10);
 
     const pattern = C.dosingPattern(inRange, p);
+
+    describeStatsCharts({ dayStarts, data, peaks, pattern, byType, typeKeys });
 
     if (window.Chart) {
       if (charts.peak) charts.peak.destroy();

@@ -57,7 +57,7 @@
           <button class="chip" data-action="chart-range" data-hours="24">24 h</button>
           <button class="chip" data-action="chart-range" data-hours="48">48 h</button>
         </div>
-        <div class="chart-box"><canvas id="bloodChart"></canvas></div>
+        <div class="chart-box"><canvas id="bloodChart" role="img" aria-label="Estimated blood nicotine level over time. The summary above gives the current level, today’s peak, and when it falls below 1 ng per mL."></canvas></div>
         <div id="sleepInfo" class="info-lines"></div>
         <p class="small" id="bloodNote"></p>
       </div>
@@ -190,19 +190,19 @@
     <section id="stats" class="panel">
       <div class="card">
         <h2>Daily peak blood level (30 days)</h2>
-        <div class="chart-box"><canvas id="peakChart"></canvas></div>
+        <div class="chart-box"><canvas id="peakChart" role="img" aria-label="Daily peak estimated blood nicotine level over the last 30 days."></canvas></div>
       </div>
       <div class="card">
         <h2>Daily absorbed nicotine (30 days)</h2>
-        <div class="chart-box"><canvas id="trendChart"></canvas></div>
+        <div class="chart-box"><canvas id="trendChart" role="img" aria-label="Estimated nicotine absorbed each day over the last 30 days."></canvas></div>
       </div>
       <div class="card">
         <h2>When you dose (30 days)</h2>
-        <div class="chart-box"><canvas id="hourChart"></canvas></div>
+        <div class="chart-box"><canvas id="hourChart" role="img" aria-label="Estimated nicotine absorbed by hour of the day, averaged over the last 30 days."></canvas></div>
       </div>
       <div class="card">
         <h2>By Product Type</h2>
-        <div class="chart-box"><canvas id="typeChart"></canvas></div>
+        <div class="chart-box"><canvas id="typeChart" role="img" aria-label="Share of estimated nicotine absorbed by product type over the last 30 days."></canvas></div>
       </div>
       <div class="card">
         <h3>Insights</h3>

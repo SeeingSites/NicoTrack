@@ -260,6 +260,27 @@ function serve() {
   assert.match(await text('#insights'), /Average/);
   await ctx.setOffline(false);
 
+  // Every chart is announced to a screen reader: role="img" plus a label that
+  // carries the numbers the picture shows.
+  const chartLabel = id => page.evaluate(sel => {
+    const el = document.getElementById(sel);
+    return { role: el.getAttribute('role'), label: el.getAttribute('aria-label') };
+  }, id);
+  for (const id of ['peakChart', 'trendChart', 'hourChart', 'typeChart', 'bloodChart']) {
+    const chart = await chartLabel(id);
+    assert.equal(chart.role, 'img', `${id} role`);
+    assert.ok(chart.label && chart.label.length > 20, `${id} label: ${chart.label}`);
+  }
+  assert.match((await chartLabel('peakChart')).label, /highest \d/);
+  assert.match((await chartLabel('trendChart')).label, /mg in total/);
+  assert.match((await chartLabel('hourChart')).label, /Busiest hour \d\d:00/);
+  assert.match((await chartLabel('typeChart')).label, /percent/);
+  await page.click('[data-tab=dashboard]');
+  const bloodLabel = (await chartLabel('bloodChart')).label;
+  const shownHours = await page.locator('.chip.active').getAttribute('data-hours');
+  assert.match(bloodLabel, new RegExp(`last ${shownHours} hours`));
+  assert.match(bloodLabel, new RegExp(`Now ${(await text('#bloodNow')).replace('.', '\\.')} ng per mL`));
+
   // Alerts: falling below the range floor raises a notification (and a toast).
   await ctx.grantPermissions(['notifications']);
   const alertPage = await ctx.newPage();
