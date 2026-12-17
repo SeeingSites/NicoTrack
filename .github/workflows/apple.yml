@@ -67,7 +67,7 @@ jobs:
         if: always()
         working-directory: apple
         run: xcrun xcresulttool export attachments --path build/NicoTrack.xcresult --output-path build/screenshots || true
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: ios-build-output
