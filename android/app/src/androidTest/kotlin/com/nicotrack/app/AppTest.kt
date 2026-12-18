@@ -69,6 +69,8 @@ class AppTest {
             val level = levelText().toDouble()
             println("NICOTRACK_LEVEL $level")
             assertTrue("level $level", level > 5 && level < 60)
+            // The range lines sit below the level header, off screen on a small emulator display.
+            rule.onNodeWithTag("todayList").performScrollToNode(hasTestTag("rangeLines"))
             rule.onNodeWithTag("rangeLines").assertIsDisplayed()
 
             rule.onNodeWithTag("tabHistory").performClick()
