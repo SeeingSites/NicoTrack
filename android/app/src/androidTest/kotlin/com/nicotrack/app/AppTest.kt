@@ -9,6 +9,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -28,6 +30,15 @@ class AppTest {
             .putExtra(MainActivity.EXTRA_UI_TEST, true)
             .putExtra(MainActivity.EXTRA_SEED, seed)
         return ActivityScenario.launch(intent)
+    }
+
+
+    private fun shown(label: String, node: SemanticsNodeInteraction) {
+        try { node.assertIsDisplayed() } catch (e: AssertionError) {
+            val b = runCatching { node.fetchSemanticsNode().boundsInRoot.toString() }.getOrElse { "missing" }
+            val r = rule.onRoot().fetchSemanticsNode().boundsInRoot
+            throw AssertionError("DIAG $label not displayed: bounds=$b root=$r")
+        }
     }
 
     private fun levelText(): String =
@@ -69,17 +80,17 @@ class AppTest {
             val level = levelText().toDouble()
             println("NICOTRACK_LEVEL $level")
             assertTrue("level $level", level > 5 && level < 60)
-            rule.onNodeWithTag("rangeLines").assertIsDisplayed()
+            shown("rangeLines", rule.onNodeWithTag("rangeLines"))
 
             rule.onNodeWithTag("tabHistory").performClick()
-            rule.onNodeWithTag("historyList").assertIsDisplayed()
+            shown("historyList", rule.onNodeWithTag("historyList"))
 
             rule.onNodeWithTag("tabStats").performClick()
             rule.onNodeWithTag("statsList").performScrollToNode(hasTestTag("insights"))
-            rule.onNode(hasText("Average daily peak", substring = true)).assertIsDisplayed()
+            shown("averagePeak", rule.onNode(hasText("Average daily peak", substring = true)))
 
             rule.onNodeWithTag("tabSettings").performClick()
-            rule.onNodeWithTag("settingsList").assertIsDisplayed()
+            shown("settingsList", rule.onNodeWithTag("settingsList"))
         }
     }
 }
