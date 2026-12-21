@@ -8,6 +8,6 @@
     "start": "python3 -m http.server 8000 --directory web"
   },
   "devDependencies": {
-    "playwright": "1.66.0"
+    "playwright": "1.66.1"
   }
 }
