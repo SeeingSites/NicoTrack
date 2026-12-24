@@ -6,7 +6,11 @@
   <title>NicoTrack — Nicotine Tracker</title>
   <meta name="description" content="Private, local-only nicotine tracker. Log mixed products, see estimated blood nicotine levels, track goals. Data stays on your device.">
   <link rel="manifest" href="manifest.json">
-  <meta name="theme-color" content="#0f766e">
+  <!-- The page is served as static files from whichever host it is deployed to, and a static
+     host cannot send headers, so the policy travels in the page. Everything the app needs is
+     its own: Chart.js is vendored, the fonts are the system's, and nothing is fetched. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta name="theme-color" content="#0f766e">
   <meta name="color-scheme" content="light dark">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
