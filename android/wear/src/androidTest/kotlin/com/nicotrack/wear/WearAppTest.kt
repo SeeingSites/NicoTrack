@@ -35,6 +35,21 @@ class WearAppTest {
     private fun levelText(): String =
         rule.onNodeWithTag("levelValue").fetchSemanticsNode().config[SemanticsProperties.Text].first().text
 
+    /**
+     * The level on screen, when exactly one screen is showing it.
+     *
+     * Each test launches its own activity and `ActivityScenario.use` closes it, but closing is
+     * asynchronous and `createEmptyComposeRule` reads whichever window is on screen. On
+     * 25 December the seeded test's window was still up when the fresh-start test looked, which
+     * read its 27.0 as the new activity's zero: "expected:<0.0> but was:<27.0>". Waiting for a
+     * single matching node, with the value the test is about to assert, makes the order the two
+     * tests run in irrelevant.
+     */
+    private fun theOnlyLevel(): String? {
+        val nodes = rule.onAllNodes(hasTestTag("levelValue")).fetchSemanticsNodes()
+        return if (nodes.size == 1) nodes.single().config[SemanticsProperties.Text].first().text else null
+    }
+
     /** Scroll the list in small, slow steps until the tagged item is on screen. */
     private fun scrollTo(tag: String) {
         repeat(40) {
@@ -52,7 +67,7 @@ class WearAppTest {
     @Test
     fun freshStartAndLog() {
         launch(seed = false).use {
-            rule.waitUntil(20_000) { exists("levelValue") }
+            rule.waitUntil(20_000) { theOnlyLevel() == "0.0" }
             assertEquals("0.0", levelText())
             assertEquals(0, WearStore.data.value.logs.size)
 
@@ -68,7 +83,7 @@ class WearAppTest {
     @Test
     fun seededLevel() {
         launch(seed = true).use {
-            rule.waitUntil(20_000) { exists("levelValue") }
+            rule.waitUntil(20_000) { (theOnlyLevel()?.toDoubleOrNull() ?: 0.0) > 5 }
             val level = levelText().toDouble()
             println("NICOTRACK_WEAR_LEVEL $level")
             assertTrue("level $level", level > 5 && level < 60)
