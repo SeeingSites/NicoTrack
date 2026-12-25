@@ -43,6 +43,7 @@ struct SettingsView: View {
     @State private var exportingCSV = false
     @State private var importingCSV = false
     @State private var confirmingClear = false
+    @AppStorage(LiveActivityController.enabledKey) private var liveActivity = false
 
     private let lbPerKg = 2.20462
 
@@ -137,6 +138,20 @@ struct SettingsView: View {
                     numberRow("Daily cap (mg absorbed)", model.binding(\.dailyGoal), prompt: "none")
                 } footer: {
                     Text("Alerts notify you when you drop below your range floor and 15 minutes before your last-dose time for sleep.")
+                }
+
+                Section {
+                    Toggle("Countdown on the Lock Screen", isOn: $liveActivity)
+                        .accessibilityIdentifier("liveActivity")
+                        .onChange(of: liveActivity) { _, on in
+                            if on && !LiveActivityController.isAllowed {
+                                liveActivity = false
+                                message = "Live Activities are turned off for NicoTrack in the Settings app."
+                            }
+                            model.refreshLiveActivity()
+                        }
+                } footer: {
+                    Text("Shows your level and the time until it drops below your floor, or below 1 ng/mL, on the Lock Screen and in the Dynamic Island. It starts again whenever you log a dose in the app.")
                 }
 
                 Section {

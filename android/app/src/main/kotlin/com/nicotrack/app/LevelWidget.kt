@@ -28,10 +28,8 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.nicotrack.core.AppData
-import com.nicotrack.core.BloodModel
+import com.nicotrack.core.LevelGlance
 import com.nicotrack.core.Trend
-import com.nicotrack.core.activeDoses
-import com.nicotrack.core.lastEntry
 import com.nicotrack.core.repeatingLast
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -48,32 +46,17 @@ data class WidgetState(
 ) {
     companion object {
         fun from(data: AppData, now: Long): WidgetState {
-            val doses = data.activeDoses(now)
-            val profile = data.settings.profile
-            val level = BloodModel.nicotineLevel(doses, now, profile)
-            val soon = BloodModel.nicotineLevel(doses, now + 5 * 60_000L, profile)
-            val trend = when {
-                soon - level > 0.05 -> Trend.RISING
-                level - soon > 0.05 -> Trend.FALLING
-                else -> Trend.STEADY
-            }
-            val floor = data.settings.zoneFloor
-            var status: String? = null
-            var warning = false
-            if (data.settings.hasZone) {
-                when {
-                    level > data.settings.zoneCeiling -> { status = "Above ceiling"; warning = true }
-                    level < floor -> { status = "Below range"; warning = true }
-                    else -> status = "In range"
-                }
-            }
-            var next: String? = null
-            if (floor > 0 && level >= floor) {
-                BloodModel.dropsBelow(doses, floor, now, profile)?.let { next = "Below ${Fmt.mg(floor)} at ${Fmt.time(it)}" }
-            } else if (level >= 1) {
-                BloodModel.dropsBelow(doses, 1.0, now, profile)?.let { next = "Below 1 at ${Fmt.time(it)}" }
-            }
-            return WidgetState(level, status, warning, next, data.lastEntry?.displayName, trend)
+            val glance = LevelGlance.from(data, now)
+            val target = glance.dropTarget
+            val at = glance.dropsAt
+            return WidgetState(
+                level = glance.level,
+                status = glance.status?.label,
+                warning = glance.status?.warning == true,
+                next = if (target != null && at != null) "Below ${Fmt.mg(target)} at ${Fmt.time(at)}" else null,
+                lastDose = glance.lastDose,
+                trend = glance.trend,
+            )
         }
     }
 }

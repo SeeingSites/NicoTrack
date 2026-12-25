@@ -34,34 +34,13 @@ struct LevelProvider: TimelineProvider {
     }
 
     static func entry(for data: AppData, at date: Date) -> LevelEntry {
-        let doses = data.activeDoses(now: date)
-        let profile = data.settings.profile
-        let level = BloodModel.nicotineLevel(doses, at: date, profile: profile)
-        let soon = BloodModel.nicotineLevel(doses, at: date.addingTimeInterval(300), profile: profile)
-        let trend: Trend = soon - level > 0.05 ? .rising : (level - soon > 0.05 ? .falling : .steady)
-
-        var status: String?
-        var warning = false
+        let glance = LevelGlance(of: data, at: date)
         var next: String?
-        let floor = data.settings.zoneFloor
-        if data.settings.hasZone {
-            if level > data.settings.zoneCeiling {
-                status = "Above ceiling"
-                warning = true
-            } else if level < floor {
-                status = "Below range"
-                warning = true
-            } else {
-                status = "In range"
-            }
+        if let target = glance.dropTarget, let drop = glance.dropsAt {
+            next = "Below \(Fmt.mg(target)) at \(Fmt.time(drop))"
         }
-        if floor > 0, level >= floor, let drop = BloodModel.dropsBelow(doses, floor: floor, from: date, profile: profile) {
-            next = "Below \(Fmt.mg(floor)) at \(Fmt.time(drop))"
-        } else if level >= 1, let clear = BloodModel.dropsBelow(doses, floor: 1, from: date, profile: profile) {
-            next = "Below 1 at \(Fmt.time(clear))"
-        }
-        return LevelEntry(date: date, level: level, trend: trend, status: status, statusIsWarning: warning,
-                          next: next, lastDose: data.lastEntry?.displayName)
+        return LevelEntry(date: date, level: glance.level, trend: glance.trend, status: glance.status?.label,
+                          statusIsWarning: glance.status?.isWarning ?? false, next: next, lastDose: glance.lastDose)
     }
 }
 
@@ -166,5 +145,6 @@ struct LevelWidget: Widget {
 struct NicoWidgetBundle: WidgetBundle {
     var body: some Widget {
         LevelWidget()
+        LevelActivityWidget()
     }
 }

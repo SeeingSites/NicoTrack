@@ -80,7 +80,7 @@ See `android/README.md` for the Android app and how to build it.
 
 Do the first unchecked task and stop. Do not start the next one. Do not commit, push, or add a dependency. Do not search the repository. Read only the files named in that task. Change its box from `[ ]` to `[x]` only after the command in the task passes.
 
-These are one sitting each. They are not the work: iCloud sync, Live Activities, a Wear OS tile or complication, and sync between phones.
+These are one sitting each. They are not the work: iCloud sync, and sync between phones.
 
 For an Android command, set `JAVA_HOME` to `/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home` and run it from `android/`. The SDK is already installed.
 

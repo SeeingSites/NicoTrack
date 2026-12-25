@@ -40,7 +40,10 @@ object WearStore {
         if (next == state.value) return
         state.value = next
         Persistence.save(next, target)
-        appContext?.let { DataLayer.send(it, next) }
+        appContext?.let {
+            DataLayer.send(it, next)
+            LevelTile.refresh(it)
+        }
     }
 
     /** Merge data published by the phone. */
@@ -53,6 +56,7 @@ object WearStore {
         if (merged != state.value) {
             state.value = merged
             Persistence.save(merged, target)
+            appContext?.let { LevelTile.refresh(it) }
         }
         // Publish anything the phone is missing.
         if (DataLayer.slice(merged, now) != remote) appContext?.let { DataLayer.send(it, merged) }

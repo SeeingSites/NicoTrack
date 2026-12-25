@@ -25,6 +25,11 @@ final class AppModel: ObservableObject {
         NotificationScheduler.reschedule(for: data)
     }
 
+    /// Bring the Lock Screen countdown up to date.
+    func refreshLiveActivity() {
+        LiveActivityController.refresh(for: data)
+    }
+
     var settings: Settings { data.settings }
     var profile: Profile { data.settings.profile }
 
@@ -73,6 +78,7 @@ final class AppModel: ObservableObject {
         SharedStore.save(data)
         WidgetCenter.shared.reloadAllTimelines()
         NotificationScheduler.reschedule(for: data)
+        refreshLiveActivity()
         SyncSession.shared.send(data)
     }
 
@@ -83,6 +89,7 @@ final class AppModel: ObservableObject {
             SharedStore.save(data)
             WidgetCenter.shared.reloadAllTimelines()
             NotificationScheduler.reschedule(for: data)
+            refreshLiveActivity()
         }
         // Send back anything the other device is missing.
         if merged.slice(days: 14) != remote { SyncSession.shared.send(merged) }

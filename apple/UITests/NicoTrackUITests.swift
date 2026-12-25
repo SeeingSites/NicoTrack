@@ -16,6 +16,12 @@ final class NicoTrackUITests: XCTestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", text)).firstMatch
     }
 
+    /// In a form the switch itself is a child of the row that carries the identifier.
+    private func flip(_ row: XCUIElement) {
+        let knob = row.switches.firstMatch
+        if knob.exists { knob.tap() } else { row.tap() }
+    }
+
     /// A new user starts at zero, can log a dose, and sees it listed.
     func testFreshStartAndQuickLog() {
         let app = XCUIApplication()
@@ -77,6 +83,16 @@ final class NicoTrackUITests: XCTestCase {
 
         app.tabBars.buttons["Settings"].tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
+        // The Lock Screen countdown is off until asked for, and stays on once it is.
+        let countdown = app.switches["liveActivity"]
+        for _ in 0..<8 where !(countdown.exists && countdown.isHittable) { app.swipeUp() }
+        XCTAssertTrue(countdown.waitForExistence(timeout: 5))
+        XCTAssertEqual(countdown.value as? String, "0")
+        flip(countdown)
+        screenshot(app, "live-activity-setting")
+        XCTAssertEqual(countdown.value as? String, "1")
+        flip(countdown)
+
         let exportCSV = app.buttons["exportCSV"]
         let importCSV = app.buttons["importCSV"]
         // Export can enter the tree a row before Import. Keep going until Import is there.

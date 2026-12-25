@@ -19,6 +19,7 @@ A native Android app (Kotlin, Jetpack Compose) that estimates your blood nicotin
 - Calibration against a blood cotinine lab result
 - Alerts scheduled ahead of time, so they arrive when the app is closed
 - Home-screen widget with the current level and a "Log again" button
+- Wear OS tile with the level, what happens next and a "Log again" button, and a watch-face complication with the level
 - Wear OS app that syncs recent entries, settings and saved products with the phone
 - CSV import and export of log entries, in the same format as the web app. Settings and saved products stay in the JSON backup
 - Backups in the same JSON format as the web and iPhone apps
@@ -46,5 +47,4 @@ On a machine without the Android SDK, `NICOTRACK_CORE_ONLY=1 ./gradlew :core:tes
 Install the `wear` module on a Wear OS 3+ watch (`./gradlew :wear:installDebug` with the watch connected over ADB). It works on its own; when the phone app is installed too, the two exchange data through the Wear OS Data Layer. For that they must share the same application ID and signing key, which debug builds from one machine do.
 
 ## Not included
-- Wear OS tile or complication.
 - Sync between phones. Use backup and restore to move data.
