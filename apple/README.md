@@ -5,7 +5,7 @@ Native SwiftUI apps that estimate your blood nicotine level from logged doses, u
 ## What's here
 - `NicoCore/` — Swift package with the blood-level model, product estimates, calibration, backup format and sync merge. It has unit tests and no Apple-only dependencies.
 - `App/` — the iPhone app: Today, History, Stats and Settings.
-- `Widgets/` — Home Screen and Lock Screen widgets showing the current level, with a "Log again" button on the medium widget.
+- `Widgets/` — Home Screen and Lock Screen widgets showing the current level, with a "Log again" button on the medium widget, and the Live Activity.
 - `Watch/` — the Apple Watch companion app.
 - `Shared/` — storage location, Siri/Shortcuts actions and iPhone–Watch sync, used by more than one target.
 - `UITests/` — simulator tests that drive the iPhone app.
@@ -22,6 +22,7 @@ Native SwiftUI apps that estimate your blood nicotine level from logged doses, u
 - Stats: daily peak, daily absorbed dose, time-of-day pattern and insights
 - Calibration against a blood cotinine lab result
 - Notifications scheduled ahead of time, so they arrive when the app is closed
+- Lock Screen and Dynamic Island countdown (Live Activity) to the time you drop below your floor, or below 1 ng/mL. Turn it on in Settings
 - Siri and Shortcuts: "Log my last dose in NicoTrack", "What is my level in NicoTrack"
 - Apple Watch app that syncs recent entries, settings and saved products with the iPhone
 - CSV import and export of log entries, in the same format as the web app. Settings and saved products stay in the JSON backup
@@ -45,4 +46,4 @@ The UI tests run from Xcode (Product > Test) or in CI on a simulator.
 
 ## Not included
 - iCloud sync between several iPhones or iPads. Use backup and restore to move data.
-- Live Activities.
+- Live Activity updates while the app is closed, which need a push server. The countdown keeps running, and the level is shown with the time it was worked out.

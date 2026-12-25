@@ -70,9 +70,9 @@ class WearActivity : ComponentActivity() {
     }
 }
 
-private fun level(value: Double) = String.format(Locale.US, "%.1f", value)
+internal fun level(value: Double) = String.format(Locale.US, "%.1f", value)
 
-private fun mg(value: Double): String {
+internal fun mg(value: Double): String {
     val text = String.format(Locale.US, "%.3f", value).trimEnd('0').trimEnd('.')
     return if (text == "-0" || text == "-") "0" else text
 }
@@ -87,7 +87,7 @@ private fun ago(millis: Long, now: Long): String {
     return clock(millis)
 }
 
-private fun clock(millis: Long): String =
+internal fun clock(millis: Long): String =
     Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
 
 @Composable

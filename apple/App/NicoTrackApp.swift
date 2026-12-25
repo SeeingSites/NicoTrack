@@ -14,7 +14,10 @@ struct NicoTrackApp: App {
         }
         .onChange(of: scenePhase) { _, phase in
             // Widgets and Siri may have logged doses while the app was in the background.
-            if phase == .active { model.reload() }
+            if phase == .active {
+                model.reload()
+                model.refreshLiveActivity()
+            }
         }
     }
 }

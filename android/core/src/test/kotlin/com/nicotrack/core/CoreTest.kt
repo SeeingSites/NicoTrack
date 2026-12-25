@@ -427,4 +427,41 @@ class CoreTest {
         assertEquals(5.0, merged.settings.zoneMin)
         assertEquals(listOf("gone", "b"), merged.deletedIds)
     }
+
+    @Test
+    fun `glance says where the level stands and what happens next`() {
+        val now = 1_760_000_000_000L
+        fun logged(settings: Settings) = AppData(settings = settings)
+            .loggingDose(ProductType.POUCH, time = now - 2 * 3_600_000L)
+
+        val empty = LevelGlance.from(AppData(), now)
+        assertEquals(0.0, empty.level)
+        assertEquals(Trend.STEADY, empty.trend)
+        assertNull(empty.status)
+        assertNull(empty.dropsAt)
+        assertNull(empty.lastDose)
+
+        // With no range, the next thing to happen is the level falling under 1.
+        val plain = LevelGlance.from(logged(Settings()), now)
+        assertTrue(plain.level > 1)
+        assertEquals(Trend.FALLING, plain.trend)
+        assertNull(plain.status)
+        assertEquals(1.0, plain.dropTarget)
+        assertTrue(plain.dropsAt!! > now)
+
+        // Under the ceiling and over the floor: the floor comes first.
+        val floor = plain.level / 2
+        val inside = LevelGlance.from(logged(Settings(zoneMin = floor, zoneMax = plain.level * 2)), now)
+        assertEquals(RangeStatus.INSIDE, inside.status)
+        assertEquals(floor, inside.dropTarget)
+        val after = LevelGlance.from(logged(Settings(zoneMin = floor, zoneMax = plain.level * 2)), inside.dropsAt!! + 60_000)
+        assertEquals(RangeStatus.BELOW, after.status)
+
+        assertEquals(RangeStatus.ABOVE, LevelGlance.from(logged(Settings(zoneMax = plain.level / 2)), now).status)
+        assertEquals(RangeStatus.BELOW, LevelGlance.from(logged(Settings(zoneMin = plain.level * 2)), now).status)
+
+        val ahead = LevelGlance.ahead(logged(Settings()), now, count = 4, stepMs = 600_000)
+        assertEquals(listOf(0L, 600_000L, 1_200_000L, 1_800_000L), ahead.map { it.time - now })
+        assertTrue(ahead.zipWithNext().all { (a, b) -> b.level < a.level })
+    }
 }

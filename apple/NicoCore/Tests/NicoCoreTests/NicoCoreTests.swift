@@ -401,4 +401,42 @@ final class NicoCoreTests: XCTestCase {
         XCTAssertEqual(merged.data.settings.zoneMin, 5)
         XCTAssertEqual(merged.data.deletedIDs, ["gone", "b"])
     }
+
+    func testGlanceSaysWhereTheLevelStandsAndWhatIsNext() throws {
+        let now = Date(timeIntervalSince1970: 1_760_000_000)
+        func logged(_ change: (inout Settings) -> Void = { _ in }) -> AppData {
+            var data = AppData()
+            change(&data.settings)
+            data.logDose(type: .pouch, at: now.addingTimeInterval(-2 * 3600))
+            return data
+        }
+
+        let empty = LevelGlance(of: AppData(), at: now)
+        XCTAssertEqual(empty.level, 0)
+        XCTAssertEqual(empty.trend, .steady)
+        XCTAssertNil(empty.status)
+        XCTAssertNil(empty.dropsAt)
+        XCTAssertNil(empty.lastDose)
+
+        // With no range, the next thing to happen is the level falling under 1.
+        let plain = LevelGlance(of: logged(), at: now)
+        XCTAssertGreaterThan(plain.level, 1)
+        XCTAssertEqual(plain.trend, .falling)
+        XCTAssertEqual(plain.dropTarget, 1)
+        XCTAssertGreaterThan(try XCTUnwrap(plain.dropsAt), now)
+
+        // Inside the range, the floor comes first.
+        let ranged = logged { $0.zoneMin = plain.level / 2; $0.zoneMax = plain.level * 2 }
+        let inside = LevelGlance(of: ranged, at: now)
+        XCTAssertEqual(inside.status, .inside)
+        XCTAssertEqual(inside.dropTarget, plain.level / 2)
+        let after = LevelGlance(of: ranged, at: try XCTUnwrap(inside.dropsAt).addingTimeInterval(60))
+        XCTAssertEqual(after.status, .below)
+        XCTAssertEqual(LevelGlance(of: logged { $0.zoneMax = plain.level / 2 }, at: now).status, .above)
+
+        // A Live Activity's content travels as JSON.
+        let copy = try JSONDecoder().decode(LevelGlance.self, from: JSONEncoder().encode(inside))
+        XCTAssertEqual(copy.status, .inside)
+        XCTAssertEqual(copy.trend, .falling)
+    }
 }
