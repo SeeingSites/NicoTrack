@@ -14,12 +14,11 @@ enum LiveActivityController {
     static var isAllowed: Bool { ActivityAuthorizationInfo().areActivitiesEnabled }
 
     static func refresh(for data: AppData, now: Date = Date()) {
-        let running = Activity<LevelActivityAttributes>.activities
+        // Most people never turn this on: leave the system's activity service alone until they do.
+        guard UserDefaults.standard.bool(forKey: enabledKey) else { return }
         let glance = LevelGlance(of: data, at: now)
-        guard UserDefaults.standard.bool(forKey: enabledKey), isAllowed, let end = glance.dropsAt, end > now else {
-            Task { for activity in running { await activity.end(nil, dismissalPolicy: .immediate) } }
-            return
-        }
+        guard isAllowed, let end = glance.dropsAt, end > now else { return stop() }
+        let running = Activity<LevelActivityAttributes>.activities
         // Past this moment the countdown is over and the views say so.
         let content = ActivityContent(state: glance, staleDate: end)
         if let current = running.first(where: { $0.activityState == .active || $0.activityState == .stale }) {
@@ -27,5 +26,11 @@ enum LiveActivityController {
         } else {
             _ = try? Activity.request(attributes: LevelActivityAttributes(), content: content)
         }
+    }
+
+    /// Take it off the Lock Screen.
+    static func stop() {
+        let running = Activity<LevelActivityAttributes>.activities
+        Task { for activity in running { await activity.end(nil, dismissalPolicy: .immediate) } }
     }
 }

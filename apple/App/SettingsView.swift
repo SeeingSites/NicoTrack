@@ -148,7 +148,7 @@ struct SettingsView: View {
                                 liveActivity = false
                                 message = "Live Activities are turned off for NicoTrack in the Settings app."
                             }
-                            model.refreshLiveActivity()
+                            if liveActivity { model.refreshLiveActivity() } else { LiveActivityController.stop() }
                         }
                 } footer: {
                     Text("Shows your level and the time until it drops below your floor, or below 1 ng/mL, on the Lock Screen and in the Dynamic Island. It starts again whenever you log a dose in the app.")
