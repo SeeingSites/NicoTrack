@@ -3,7 +3,7 @@ on:
   push:
     branches: ["shots/**"]
 permissions:
-  contents: read
+  contents: write
 jobs:
   shots:
     runs-on: ubuntu-latest
@@ -16,7 +16,7 @@ jobs:
           - {module: wear, api: 33, target: android-wear, profile: wearos_small_round}
     steps:
       - uses: actions/checkout@v7
-        with: {persist-credentials: false}
+        with: {persist-credentials: true}
       - uses: actions/setup-java@v6
         with: {distribution: temurin, java-version: 17}
       - run: |
@@ -32,9 +32,10 @@ jobs:
           disable-animations: true
           working-directory: android
           script: ./gradlew :${{ matrix.module }}:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.nicotrack.${{ matrix.module }}.ShotTest
-      - uses: actions/upload-artifact@v7
+      - name: Put the pictures on a temporary branch
         if: always()
-        with:
-          name: shots-${{ matrix.module }}
-          path: android/${{ matrix.module }}/build/outputs/connected_android_test_additional_output
-          retention-days: 1
+        run: |
+          git config user.name github-actions; git config user.email github-actions@users.noreply.github.com
+          git checkout -q --orphan pics; git rm -rqf --cached .
+          mkdir -p pics; find android/${{ matrix.module }}/build/outputs/connected_android_test_additional_output -name '*.png' -exec cp {} pics/ \;
+          git add -f pics; git commit -qm "Temporary pictures"; git push -q -f origin HEAD:refs/heads/shot-pics/$(basename "$GITHUB_REF_NAME")-${{ matrix.module }}
