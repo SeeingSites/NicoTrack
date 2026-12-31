@@ -1,0 +1,40 @@
+name: Temporary screenshots
+on:
+  push:
+    branches: ["shots/**"]
+permissions:
+  contents: read
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {module: app, api: 34, target: google_apis, profile: pixel_6}
+          - {module: wear, api: 33, target: android-wear, profile: wearos_small_round}
+    steps:
+      - uses: actions/checkout@v7
+        with: {persist-credentials: false}
+      - uses: actions/setup-java@v6
+        with: {distribution: temurin, java-version: 17}
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: ${{ matrix.target }}
+          profile: ${{ matrix.profile }}
+          disable-animations: true
+          working-directory: android
+          script: ./gradlew :${{ matrix.module }}:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.nicotrack.${{ matrix.module }}.ShotTest
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: shots-${{ matrix.module }}
+          path: android/${{ matrix.module }}/build/outputs/connected_android_test_additional_output
+          retention-days: 1
