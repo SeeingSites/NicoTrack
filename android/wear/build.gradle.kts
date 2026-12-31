@@ -13,7 +13,9 @@ val releaseKeystore: String? = System.getenv("ANDROID_KEYSTORE_FILE")
 
 android {
     namespace = "com.nicotrack.wear"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
 
     defaultConfig {
         // Must match the phone app so the two can exchange data.
