@@ -32,7 +32,7 @@ class ShotTest {
             .putExtra(MainActivity.EXTRA_UI_TEST, true).putExtra(MainActivity.EXTRA_SEED, true)
         ActivityScenario.launch<MainActivity>(intent).use {
             rule.waitUntil(15_000) { rule.onAllNodes(hasTestTag("levelValue")).fetchSemanticsNodes().isNotEmpty() }
-            shot("1today"); rule.onNodeWithTag("quickLogButton").performClick(); shot("2quick"); InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(1); rule.onNodeWithTag("tabHistory").performClick(); shot("3history"); rule.onNodeWithTag("tabStats").performClick(); shot("4stats"); rule.onNodeWithTag("tabSettings").performClick(); shot("5settings")
+            shot("1today"); rule.onNodeWithTag("tabHistory").performClick(); shot("3history"); rule.onNodeWithTag("tabStats").performClick(); shot("4stats"); rule.onNodeWithTag("tabSettings").performClick(); shot("5settings"); rule.onNodeWithTag("tabToday").performClick(); rule.onNodeWithTag("quickLogButton").performClick(); shot("6quick"); InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(1); shot("7back")
         }
     }
 }
